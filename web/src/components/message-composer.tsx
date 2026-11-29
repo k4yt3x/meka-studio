@@ -9,16 +9,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import {
-  ImagePlus,
-  Settings as SettingsIcon,
-  SendHorizontal,
-  Square,
-  ListPlus,
-  Zap,
-  CornerDownRight,
-  X,
-} from 'lucide-react';
+import { ImagePlus, SendHorizontal, Square, ListPlus, Zap, CornerDownRight, X } from 'lucide-react';
 import type { ComposerOptions } from '../session/controller';
 import { DEFAULT_INPUT_HEIGHT } from '../session/composer-options';
 import { useSessionNavigation } from '../features/session-navigation';
@@ -31,8 +22,9 @@ import { droppedPaths, dropsAsAddresses } from './dropped-paths';
 import { mentionPath, useWorkspace } from './workspace';
 import { useDesktopApp, useRuntime } from '../connections/context';
 import { basename } from '../files/paths';
-import { PermissionSelect } from './ui/permission-select';
+import { PermissionIcon, PermissionSelect } from './ui/permission-select';
 import { ProfileSelect } from './ui/profile-select';
+import { MiddleEllipsis } from './middle-ellipsis';
 import { Button } from './ui/button';
 import { shortcutAttribute, shortcutHint } from './shortcut-keys';
 
@@ -85,7 +77,11 @@ export function MessageComposer({
     onChange: (update: (images: ComposerOptions['images']) => ComposerOptions['images']) => void;
   };
   action: { kind: keyof typeof actions; disabled: boolean; busy: boolean; run: () => void };
-  settings: { disabled: boolean; busy: boolean; open: () => void };
+  /**
+   * Opens session settings. Where the composer is too narrow for the pickers, one button stands in
+   * for them and Settings, and opens it with `pickers` set, so the dialog carries them.
+   */
+  settings: { disabled: boolean; busy: boolean; open: (pickers: boolean) => void };
   onError: (error: unknown) => void;
   /** Shown just above the input, inside the composer's width. */
   above?: ReactNode;
@@ -260,6 +256,8 @@ export function MessageComposer({
   }, []);
   const stop = action.kind === 'stop';
   const { Icon, label } = actions[action.kind];
+  const sessionState = [permission.value, profile.value].filter(Boolean).join(', ');
+  const sessionLabel = sessionState ? `Session settings: ${sessionState}` : 'Session settings';
   const blocked = action.disabled || (!stop && fileAction.busy);
   // Shift+Tab belongs to the permission mode only while it can change; a pending save holds it
   // in place, and otherwise the key moves focus as usual.
@@ -416,6 +414,21 @@ export function MessageComposer({
             <Button
               variant="ghost"
               size="sm"
+              className="composer-session-button"
+              aria-label={sessionLabel}
+              aria-haspopup="dialog"
+              title={sessionLabel}
+              disabled={settings.disabled}
+              data-saving={settings.busy || undefined}
+              aria-busy={settings.busy || undefined}
+              onClick={() => settings.open(true)}
+            >
+              <PermissionIcon value={permission.value} />
+              <MiddleEllipsis text={profile.value ?? 'Settings'} />
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
               className="composer-settings-button"
               aria-label="Session settings"
               aria-haspopup="dialog"
@@ -423,10 +436,9 @@ export function MessageComposer({
               disabled={settings.disabled}
               data-saving={settings.busy || undefined}
               aria-busy={settings.busy || undefined}
-              onClick={settings.open}
+              onClick={() => settings.open(false)}
             >
-              <SettingsIcon className="composer-settings-icon" size={18} aria-hidden="true" />
-              <span className="composer-control-label">Settings</span>
+              Settings
             </Button>
             <div className="composer-selectors">
               <PermissionSelect {...permission} />

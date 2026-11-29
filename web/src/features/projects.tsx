@@ -119,6 +119,9 @@ export function ProjectForm({
   const action = useAction();
   async function submit(event: FormEvent) {
     event.preventDefault();
+    // Opened from a settings form, this one is inside that form's React tree, which would take
+    // its submit as its own.
+    event.stopPropagation();
     await action.run(async () => {
       if (!api) return;
       const body = { name } satisfies Schema['ProjectNameRequest'];

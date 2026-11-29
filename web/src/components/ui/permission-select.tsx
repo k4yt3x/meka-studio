@@ -10,7 +10,7 @@ import {
   TriangleAlert,
 } from 'lucide-react';
 
-function PermissionIcon({ value }: { value: string | undefined }) {
+export function PermissionIcon({ value }: { value: string | undefined }) {
   const Icon =
     value === 'none'
       ? CircleSlash

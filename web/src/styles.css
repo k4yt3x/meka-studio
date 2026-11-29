@@ -3266,9 +3266,21 @@ progress:where(:not([data-surface^='monaco'] *))::-moz-progress-bar {
   background: var(--surface);
   color: var(--text);
 }
+.segmented > label:has(input:disabled),
+.segmented input:disabled {
+  cursor: not-allowed;
+}
+.segmented > label:has(input:disabled) {
+  opacity: 0.5;
+}
 .segmented > label:has(input:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+/* Each as wide as its name: `unrestricted` needs more than a fourth of a small phone's
+   dialog. */
+.permission-modes {
+  grid-auto-columns: auto;
 }
 .pixel-input {
   display: grid;
@@ -4461,8 +4473,9 @@ summary.compaction-rule:hover::after {
   overflow: hidden;
 }
 .composer-toolbar {
+  --composer-control: 36px;
   display: grid;
-  grid-template-columns: 36px auto minmax(112px, 1fr) 36px;
+  grid-template-columns: var(--composer-control) auto minmax(112px, 1fr) var(--composer-control);
   align-items: center;
   /* Custom reading widths may be narrower than the controls; keep one usable row. */
   overflow-x: auto;
@@ -4478,16 +4491,19 @@ summary.compaction-rule:hover::after {
 }
 .composer-toolbar > button,
 .composer-selectors > button {
-  height: 36px;
-  min-height: 36px;
+  height: var(--composer-control);
+  min-height: var(--composer-control);
   padding-block: 0;
   font-size: 0.75rem;
   line-height: 1;
 }
-.composer-control-label {
-  display: inline-flex;
-  align-items: center;
-  line-height: 1;
+.composer-toolbar > .button-icon {
+  width: var(--composer-control);
+}
+@media (pointer: coarse) {
+  .composer-toolbar {
+    --composer-control: 40px;
+  }
 }
 .composer-toolbar button[data-saving='true']:disabled {
   opacity: 1;
@@ -4495,6 +4511,38 @@ summary.compaction-rule:hover::after {
 }
 .composer-settings-button {
   padding-inline: 8px;
+}
+/* Stands in for Settings and the pickers where they do not fit, showing what they would. */
+.composer-toolbar > .composer-session-button {
+  display: none;
+  justify-self: start;
+  justify-content: flex-start;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding-inline: 10px;
+  border-color: var(--border);
+  color: var(--text);
+}
+.composer-session-button > svg {
+  flex-shrink: 0;
+}
+.middle-ellipsis {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+  /* `pre`, not `nowrap`: a head split at a space ends with it, which `nowrap` drops. */
+  white-space: pre;
+  /* The clip box needs the font's full height, or descenders such as g and y are cut off. */
+  line-height: normal;
+}
+.middle-ellipsis > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.middle-ellipsis > :nth-child(2) {
+  flex-shrink: 0;
 }
 .composer-selectors > .context-meter {
   flex-shrink: 0;
@@ -4523,10 +4571,7 @@ summary.compaction-rule:hover::after {
 .context-meter[data-near] .context-meter-fill {
   stroke: var(--warning);
 }
-.composer-settings-icon {
-  display: none;
-}
-.composer-settings-button[data-saving='true']:hover {
+:is(.composer-settings-button, .composer-session-button)[data-saving='true']:hover {
   background: var(--surface);
   color: var(--text);
 }
@@ -4598,40 +4643,17 @@ select option:where(:not([data-surface^='monaco'] *)) {
     --column-floats: 0;
   }
 }
-@container (max-width: 480px) {
-  .composer-settings-button {
-    width: 36px;
-    padding-inline: 0;
+/* About the width the full row needs with long names; any narrower, it cuts them. */
+@container (max-width: 720px) {
+  .composer-toolbar {
+    grid-template-columns: var(--composer-control) minmax(0, 1fr) auto var(--composer-control);
   }
-  .composer-settings-icon {
-    display: block;
+  .composer-toolbar > .composer-session-button {
+    display: inline-flex;
   }
-  .composer-settings-button > .composer-control-label {
+  .composer-toolbar > .composer-settings-button,
+  .composer-selectors > :is(.permission-trigger, .profile-trigger, .project-trigger) {
     display: none;
-  }
-  /* The ring alone; the share used is in its name and title. */
-  .composer-selectors > .context-meter {
-    width: 30px;
-    padding-inline: 0;
-  }
-  .context-meter > span {
-    display: none;
-  }
-  /* The folder icon alone; the value stays accessible, and the title names it. */
-  .project-trigger .composer-select-label > span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    clip-path: inset(50%);
-  }
-}
-@container (max-width: 360px) {
-  .permission-trigger .composer-select-label > span {
-    /* Keep the selected value accessible when only the mode icon fits beside the profile. */
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    clip-path: inset(50%);
   }
 }
 .attachment-chips {

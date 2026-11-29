@@ -2072,7 +2072,7 @@ function Composer({
       images: typeof value === 'function' ? value(current.images) : value,
     }));
   }
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState<{ pickers: boolean } | null>(null);
   const action = useAction(onError);
   const cancelAction = useAction(onError);
   const settingsAction = useAction(onError);
@@ -2218,20 +2218,27 @@ function Composer({
       settings={{
         disabled: !state.session || settingsSaving || state.deleting,
         busy: Boolean(state.session) && !state.deleting && settingsSaving,
-        open: () => setSettingsOpen(true),
+        open: (pickers) => setSettingsOpen({ pickers }),
       }}
       onError={onError}
     >
-      <Dialog open={settingsOpen} onOpenChange={setSettingsOpen} title="Session settings">
+      <Dialog
+        open={settingsOpen !== null}
+        onOpenChange={(open) => {
+          if (!open) setSettingsOpen(null);
+        }}
+        title="Session settings"
+      >
         {settingsOpen && state.session && (
           <ComposerSettingsForm
             session={state.session}
             options={{ mode, skill, retention, source }}
             hasImages={images.length > 0}
             running={running}
+            pickers={settingsOpen.pickers ? { profiles, profileLocked: switchLocked } : undefined}
             onSaved={(values) => {
               updateOptions(values);
-              setSettingsOpen(false);
+              setSettingsOpen(null);
             }}
           />
         )}

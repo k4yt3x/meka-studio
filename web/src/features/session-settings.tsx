@@ -1,31 +1,43 @@
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useAction } from '../components/actions';
-import { useCan, useConnection, useResource } from '../connections/context';
+import { useCan, useConnection, useResource, useSettings } from '../connections/context';
 import type { Schema } from '../api/client';
 import { Field, ErrorNotice } from '../components/common';
 import { Button } from '../components/ui/button';
 import type { ComposerOptions } from '../session/controller';
-import { projectNames, useProjects } from './projects-query';
+import { ProjectField } from './project-select';
+import { providerGroups } from './providers-model';
+import { sessionPatch } from './session-patch';
 
 export type TurnSettings = Pick<ComposerOptions, 'mode' | 'skill' | 'retention' | 'source'>;
+
+/** The composer's pickers, carried by the dialog where the composer has no room for them. */
+export type Pickers = { profiles: Schema['ProfileView'][]; profileLocked: boolean };
 
 export function ComposerSettingsForm({
   session,
   options,
   hasImages,
   running,
+  pickers,
   onSaved,
 }: {
   session: Schema['SessionResponse'];
   options: TurnSettings;
   hasImages: boolean;
   running: boolean;
+  pickers?: Pickers | undefined;
   onSaved: (options: TurnSettings) => void;
 }) {
   const [draft, setDraft] = useState(options);
   const canWrite = useCan('sessions:w') && !session.parent_id;
   return (
-    <SessionForm session={session} running={running} onSaved={() => onSaved(draft)}>
+    <SessionForm
+      session={session}
+      running={running}
+      pickers={pickers}
+      onSaved={() => onSaved(draft)}
+    >
       <TurnSettingsFields
         draft={draft}
         setDraft={setDraft}
@@ -110,32 +122,34 @@ function SessionForm({
   onSaved,
   children,
   running = false,
+  pickers,
 }: {
   session: Schema['SessionResponse'];
   onSaved: (id: string) => void;
   children?: ReactNode;
   running?: boolean;
+  pickers?: Pickers | undefined;
 }) {
-  const { controller } = useConnection();
+  const { controller, info } = useConnection();
   const [initial] = useState(session);
   const canWrite = useCan('sessions:w') && !session?.parent_id;
   const activeTurn = running || session?.turn_in_flight;
+  const [permission, setPermission] = useState(session.permission);
+  const [profile, setProfile] = useState(session.profile);
   const [workingDirectory, setWorkingDirectory] = useState(session?.working_directory ?? '');
   const [project, setProject] = useState(session.project);
-  const projects = useProjects();
-  const projectOptions = projectNames(projects.data, initial.project);
   const [approvals, setApprovals] = useState(String(session.approvals));
   const action = useAction();
   async function submit(event: FormEvent) {
     event.preventDefault();
     await action.run(async () => {
-      const body: Schema['PatchSessionRequest'] = {
-        ...(workingDirectory !== (initial.working_directory ?? '')
-          ? { working_directory: workingDirectory }
-          : {}),
-        ...(project !== initial.project ? { project } : {}),
-        ...(approvals !== String(initial.approvals) ? { approvals: approvals === 'true' } : {}),
-      };
+      const body = sessionPatch(initial, {
+        workingDirectory,
+        project,
+        approvals: approvals === 'true',
+        permission,
+        profile,
+      });
       if (!controller) throw new Error('Reconnect before changing session settings.');
       const response = Object.keys(body).length
         ? await controller.patchSettings(session.id, body)
@@ -146,6 +160,23 @@ function SessionForm({
   return (
     <form onSubmit={(event) => void submit(event)}>
       <fieldset className="form-stack" disabled={action.busy}>
+        {pickers && (
+          <>
+            <PermissionField
+              value={permission ?? undefined}
+              options={info?.enabled_permissions ?? []}
+              disabled={!canWrite}
+              onChange={setPermission}
+            />
+            <ProfileField
+              value={profile}
+              profiles={pickers.profiles}
+              disabled={!canWrite || pickers.profileLocked}
+              hint={pickers.profileLocked ? 'Profile is locked during a turn.' : undefined}
+              onChange={setProfile}
+            />
+          </>
+        )}
         <Field
           label="Working directory"
           hint={activeTurn ? 'Directory is locked during a turn.' : undefined}
@@ -157,20 +188,12 @@ function SessionForm({
             placeholder="Server default"
           />
         </Field>
-        <Field label="Project" hint={activeTurn ? 'Project is locked during a turn.' : undefined}>
-          <select
-            value={project}
-            disabled={!canWrite || activeTurn}
-            onChange={(event) => setProject(event.target.value)}
-          >
-            <option value="">No project</option>
-            {projectOptions.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </Field>
+        <ProjectField
+          value={project}
+          disabled={!canWrite || Boolean(activeTurn)}
+          hint={activeTurn ? 'Project is locked during a turn.' : undefined}
+          onChange={setProject}
+        />
         <Field label="Approval mode">
           <select
             value={approvals}
@@ -188,5 +211,92 @@ function SessionForm({
         </Button>
       </fieldset>
     </form>
+  );
+}
+
+/** The permission mode, one tap from any other: Meka's enabled modes, and the current one. */
+export function PermissionField({
+  value,
+  options,
+  disabled,
+  onChange,
+}: {
+  value: string | undefined;
+  options: string[];
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+  const values = value && !options.includes(value) ? [value, ...options] : options;
+  if (!values.length) return null;
+  return (
+    <div className="field">
+      <span id={id}>Permission mode</span>
+      <div className="segmented permission-modes" role="radiogroup" aria-labelledby={id}>
+        {values.map((option) => (
+          <label key={option}>
+            <input
+              type="radio"
+              name={id}
+              value={option}
+              checked={value === option}
+              disabled={disabled || !options.includes(option)}
+              onChange={() => onChange(option)}
+            />
+            <span>{option}</span>
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The profile, under its account in the order Providers puts them in. */
+export function ProfileField({
+  value,
+  profiles,
+  disabled,
+  hint,
+  onChange,
+}: {
+  value: string | undefined;
+  profiles: Schema['ProfileView'][];
+  disabled: boolean;
+  hint?: string | undefined;
+  onChange: (value: string) => void;
+}) {
+  const groups = providerGroups(undefined, profiles, useSettings().providerOrder);
+  const missing = value && !profiles.some((profile) => profile.name === value);
+  return (
+    <Field label="Profile" hint={hint}>
+      <select
+        value={value ?? ''}
+        disabled={disabled || !profiles.length}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        {missing && (
+          <option value={value} disabled>
+            {value}
+          </option>
+        )}
+        {groups.map((group) =>
+          groups.length > 1 ? (
+            <optgroup key={group.name} label={group.name}>
+              {group.profiles.map((profile) => (
+                <option key={profile.name} value={profile.name}>
+                  {profile.name}
+                </option>
+              ))}
+            </optgroup>
+          ) : (
+            group.profiles.map((profile) => (
+              <option key={profile.name} value={profile.name}>
+                {profile.name}
+              </option>
+            ))
+          ),
+        )}
+      </select>
+    </Field>
   );
 }

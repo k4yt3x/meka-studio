@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Session settings can add a project, as the project picker beside Send does.
+
+### Changed
+
+- In a narrow message box, one button showing the permission mode and profile replaces the pickers.
+- In a narrow message box, the context ring shows the share of context used beside it again.
+
 ## [0.46.2] - 2026-11-29
 
 ### Changed

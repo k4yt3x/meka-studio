@@ -11,9 +11,15 @@ import { useOpenSettings } from '../components/settings-control';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { useSessionNavigation } from './session-navigation';
-import { TurnSettingsFields, type TurnSettings } from './session-settings';
+import {
+  PermissionField,
+  ProfileField,
+  TurnSettingsFields,
+  type TurnSettings,
+} from './session-settings';
+import type { NewSessionSettings } from './use-new-conversation';
 import { WorkingDirectoryPicker } from './working-directory-picker';
-import { ProjectSelect } from './project-select';
+import { ProjectField, ProjectSelect } from './project-select';
 import { useProjects } from './projects-query';
 import { useMentions } from '../components/workspace';
 
@@ -35,13 +41,17 @@ export function NewConversation() {
     ) ?? emptyComposerOptions;
   const profiles = useResource<Schema['ProfilesResponse']>('/v1/profiles');
   const [height, setHeight] = useState(DEFAULT_INPUT_HEIGHT);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState<{ pickers: boolean } | null>(null);
   const [error, setError] = useState<unknown>();
   const disabled = !canWrite || creation.busy;
   // Meka starts with no profile, and refuses a session until one is added.
   const noProfile = profiles.data?.profiles.length === 0;
   const projects = useProjects();
   const { project } = creation.settings;
+  const permissions = info?.enabled_permissions ?? [];
+  const permission = creation.settings.permission || info?.default_permission;
+  const profileList = profiles.data?.profiles ?? [];
+  const profile = creation.settings.profile || profileList.find((option) => option.default)?.name;
   // The pick outlives the session it opened, so one renamed or removed since then is dropped.
   const projectGone = Boolean(
     project && projects.data && !projects.data.projects.some(({ name }) => name === project),
@@ -140,18 +150,16 @@ export function NewConversation() {
               resizeGeneration={0}
               onError={setError}
               permission={{
-                value: creation.settings.permission || info?.default_permission,
-                options: info?.enabled_permissions ?? [],
+                value: permission,
+                options: permissions,
                 disabled,
                 onChange: (permission) =>
                   creation.setSettings({ ...creation.settings, permission }),
               }}
               profile={{
-                value:
-                  creation.settings.profile ||
-                  profiles.data?.profiles.find((profile) => profile.default)?.name,
-                profiles: profiles.data?.profiles ?? [],
-                disabled: disabled || !profiles.data?.profiles.length,
+                value: profile,
+                profiles: profileList,
+                disabled: disabled || !profileList.length,
                 busy: false,
                 locked: false,
                 onChange: (profile) => creation.setSettings({ ...creation.settings, profile }),
@@ -178,7 +186,11 @@ export function NewConversation() {
                 busy: creation.busy,
                 run: () => void send(),
               }}
-              settings={{ disabled, busy: false, open: () => setSettingsOpen(true) }}
+              settings={{
+                disabled,
+                busy: false,
+                open: (pickers) => setSettingsOpen({ pickers }),
+              }}
             >
               <div className="new-session-context">
                 <WorkingDirectoryPicker
@@ -189,16 +201,27 @@ export function NewConversation() {
                   }
                 />
               </div>
-              <Dialog open={settingsOpen} onOpenChange={setSettingsOpen} title="Session settings">
+              <Dialog
+                open={settingsOpen !== null}
+                onOpenChange={(open) => {
+                  if (!open) setSettingsOpen(null);
+                }}
+                title="Session settings"
+              >
                 {settingsOpen && (
                   <NewSessionOptions
                     approvals={creation.settings.approvals}
+                    pickers={
+                      settingsOpen.pickers
+                        ? { permissions, permission, profiles: profileList, profile, project }
+                        : undefined
+                    }
                     options={options}
                     disabled={disabled}
-                    onSave={(approvals, values) => {
-                      creation.setSettings({ ...creation.settings, approvals });
+                    onSave={(changes, values) => {
+                      creation.setSettings({ ...creation.settings, ...changes });
                       updateOptions(values);
-                      setSettingsOpen(false);
+                      setSettingsOpen(null);
                     }}
                   />
                 )}
@@ -213,16 +236,30 @@ export function NewConversation() {
 
 function NewSessionOptions({
   approvals,
+  pickers,
   options,
   disabled,
   onSave,
 }: {
   approvals: string;
+  /** The composer's pickers, where it has no room for them: what they offer and show. */
+  pickers?:
+    | {
+        permissions: string[];
+        permission: string | undefined;
+        profiles: Schema['ProfileView'][];
+        profile: string | undefined;
+        project: string;
+      }
+    | undefined;
   options: ComposerOptions;
   disabled: boolean;
-  onSave: (approvals: string, turn: TurnSettings) => void;
+  onSave: (changes: Partial<NewSessionSettings>, turn: TurnSettings) => void;
 }) {
   const [approval, setApproval] = useState(approvals);
+  const [permission, setPermission] = useState(pickers?.permission);
+  const [profile, setProfile] = useState(pickers?.profile);
+  const [project, setProject] = useState(pickers?.project ?? '');
   // Only delivery fields: attachments can change while the dialog is open.
   const [turn, setTurn] = useState<TurnSettings>({
     mode: options.mode,
@@ -234,10 +271,37 @@ function NewSessionOptions({
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        if (!disabled) onSave(approval, turn);
+        if (disabled) return;
+        onSave(
+          {
+            approvals: approval,
+            // A default left as it was stays the default rather than becoming a pick.
+            ...(pickers && permission && permission !== pickers.permission ? { permission } : {}),
+            ...(pickers && profile && profile !== pickers.profile ? { profile } : {}),
+            ...(pickers ? { project } : {}),
+          },
+          turn,
+        );
       }}
     >
       <fieldset className="form-stack" disabled={disabled}>
+        {pickers && (
+          <>
+            <PermissionField
+              value={permission}
+              options={pickers.permissions}
+              disabled={disabled}
+              onChange={setPermission}
+            />
+            <ProfileField
+              value={profile}
+              profiles={pickers.profiles}
+              disabled={disabled}
+              onChange={setProfile}
+            />
+            <ProjectField value={project} disabled={disabled} onChange={setProject} />
+          </>
+        )}
         <Field label="Approval mode">
           <select value={approval} onChange={(event) => setApproval(event.target.value)}>
             <option value="">Server default</option>
