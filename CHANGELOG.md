@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - In a narrow message box, one button showing the permission mode and profile replaces the pickers.
 - In a narrow message box, the context ring shows the share of context used beside it again.
+- Clicking the desktop app's tray icon while its window shows hides the window to the tray.
 
 ## [0.46.2] - 2026-11-29
 

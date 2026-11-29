@@ -384,6 +384,25 @@ fn downloaded(app: &AppHandle, path: Option<&std::path::Path>, success: bool) {
     }
 }
 
+/// Hides the main window to the tray where it shows, else shows it, as a click on the tray icon.
+fn toggle_main(app: &AppHandle) {
+    let Some(window) = app.get_webview_window(MAIN) else {
+        return;
+    };
+    // A minimized window is still visible on Windows, and its click brings it back.
+    match window
+        .is_visible()
+        .and_then(|visible| Ok(visible && !window.is_minimized()?))
+    {
+        Ok(true) => hide_main(app, &window),
+        Ok(false) => show_main(app),
+        Err(error) => {
+            tracing::warn!("could not tell whether the window shows: {error}");
+            show_main(app);
+        }
+    }
+}
+
 /// Shows the main window, and brings it to the front.
 pub(crate) fn show_main(app: &AppHandle) {
     let Some(window) = app.get_webview_window(MAIN) else {
@@ -669,7 +688,8 @@ fn without_browser_keys(window: &WebviewWindow) {
     }
 }
 
-/// The tray icon: a click shows the window, and its menu shows it or quits.
+/// The tray icon: a click shows the window, or hides it to the tray while it shows, and its menu
+/// shows it or quits.
 pub(crate) fn tray(app: &AppHandle) -> tauri::Result<()> {
     let name = &app.package_info().name;
     let show = MenuItem::with_id(app, SHOW_ITEM, format!("Show {name}"), true, None::<&str>)?;
@@ -686,7 +706,7 @@ pub(crate) fn tray(app: &AppHandle) -> tauri::Result<()> {
                 ..
             } = event
             {
-                show_main(tray.app_handle());
+                toggle_main(tray.app_handle());
             }
         });
     if let Some(icon) = app.default_window_icon() {
