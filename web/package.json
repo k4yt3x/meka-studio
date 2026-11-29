@@ -1,6 +1,6 @@
 {
   "name": "meka-studio",
-  "version": "0.46.2",
+  "version": "0.47.0",
   "private": true,
   "description": "The web interface for Meka",
   "license": "AGPL-3.0-or-later",
