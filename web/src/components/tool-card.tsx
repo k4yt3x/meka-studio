@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Command } from 'lucide-react';
 import { toolSummary } from '../session/tool-summary';
 import { Json } from './common';
@@ -6,7 +6,13 @@ import { toolIconKey, toolIcons } from './tool-icons';
 import { FilesLink } from './files-link';
 import { toolPath } from '../files/paths';
 
+/** Calls whose cards were opened, by session, turn and call, kept as a turn moves to history. */
+const opened = new Set<string>();
+/** The most calls remembered so; those opened longest ago go first. */
+const REMEMBERED = 500;
+
 export function ToolCard({
+  call,
   name,
   input,
   displaySummary,
@@ -15,6 +21,8 @@ export function ToolCard({
   preview,
   children,
 }: {
+  /** The call, the same live and saved, so a card opened live is open in history too. */
+  call?: string | undefined;
   name: string;
   input: unknown;
   displaySummary?: string | undefined;
@@ -30,8 +38,21 @@ export function ToolCard({
   );
   const Icon = toolIcons[toolIconKey(name)] ?? Command;
   const path = toolPath(name, input);
+  const [open, setOpen] = useState(() => call !== undefined && opened.has(call));
   const card = (
-    <details className={`tool-card ${isError ? 'tool-error' : ''}`}>
+    <details
+      className={`tool-card ${isError ? 'tool-error' : ''}`}
+      open={open}
+      onToggle={(event) => {
+        const now = event.currentTarget.open;
+        if (call !== undefined) {
+          opened.delete(call);
+          if (now) opened.add(call);
+          if (opened.size > REMEMBERED) opened.delete(opened.values().next().value!);
+        }
+        setOpen(now);
+      }}
+    >
       <summary>
         <Icon className="tool-symbol" size={14} aria-hidden="true" />
         <span className="tool-call-label">

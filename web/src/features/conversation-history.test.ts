@@ -22,7 +22,7 @@ import {
   type ToolUseBlock,
 } from './conversation-history';
 import type { LiveBlock, SessionState, Submission } from '../session/controller';
-import { rewindableTurns, type ConversationMessage } from '../session/history';
+import { answeredCalls, rewindableTurns, type ConversationMessage } from '../session/history';
 
 const call = (id: string): ToolUseBlock => ({
   type: 'tool_use',
@@ -370,7 +370,7 @@ it('leaves out of a replayed turn what saved history shows, so the rest carries 
     // Saved before it ran: still running, it shows its progress live.
     message('assistant', { type: 'text', text: 'Waiting.' }, call('three')),
   ];
-  const { groups } = liveAfterSaved(groupLiveMessages(blocks, []), saved);
+  const { groups } = liveAfterSaved(groupLiveMessages(blocks, []), answeredCalls(saved));
   expect(groups).toHaveLength(1);
   expect(groups[0]?.kind === 'agent' && groups[0].blocks.map(({ block }) => block)).toEqual([
     { kind: 'notice', level: 'warning', text: 'The provider is slow.' },
@@ -378,10 +378,12 @@ it('leaves out of a replayed turn what saved history shows, so the rest carries 
     { kind: 'tool', id: 'three' },
   ]);
   // Nothing in common with history: all of it shows.
-  const fresh = liveAfterSaved(groupLiveMessages(blocks.slice(5), []), saved);
+  const fresh = liveAfterSaved(groupLiveMessages(blocks.slice(5), []), answeredCalls(saved));
   expect(fresh.groups[0]?.kind === 'agent' && fresh.groups[0].blocks).toHaveLength(2);
   // All of it saved, with nothing after: nothing is left to show.
-  expect(liveAfterSaved(groupLiveMessages(blocks.slice(0, 2), []), saved)).toEqual({ groups: [] });
+  expect(liveAfterSaved(groupLiveMessages(blocks.slice(0, 2), []), answeredCalls(saved))).toEqual({
+    groups: [],
+  });
   // A notice kept from before someone's words, and the saved output going on after them.
   const interrupted = liveAfterSaved(
     groupLiveMessages(
@@ -398,7 +400,7 @@ it('leaves out of a replayed turn what saved history shows, so the rest carries 
       ],
       [],
     ),
-    saved,
+    answeredCalls(saved),
   );
   expect(interrupted.groups.map((group) => group.kind)).toEqual(['agent', 'message', 'agent']);
 });

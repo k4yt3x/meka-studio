@@ -6,7 +6,6 @@ import type { Connection } from '../connections/storage';
 import type { SessionState } from './controller';
 const emptyStates: SessionState[] = [];
 const noopSubscribe = () => () => {};
-const emptySnapshot = () => emptyStates;
 export function useSessionMetadata(id: string | undefined, enabled: boolean) {
   const { controller, connection } = useConnection();
   useQuery({
@@ -46,12 +45,38 @@ export function subagentsQuery(
     retry: false,
   });
 }
-export function useSessionStates() {
+/**
+ * What `select` picks from the sessions this page follows, picked again as they change. The value
+ * picked last stands while `same` finds the new one the same, so only a change redraws.
+ */
+export function useSessionSelector<T>(
+  select: (states: readonly SessionState[]) => T,
+  same: (a: T, b: T) => boolean,
+): T {
   const { controller } = useConnection();
-  return useSyncExternalStore(
-    controller?.subscribe ?? noopSubscribe,
-    controller?.getSnapshot ?? emptySnapshot,
+  const last = useRef<{ value: T }>(undefined);
+  return useSyncExternalStore(controller?.subscribe ?? noopSubscribe, () => {
+    const value = select(controller?.getSnapshot() ?? emptyStates);
+    if (last.current && same(last.current.value, value)) return last.current.value;
+    last.current = { value };
+    return value;
+  });
+}
+/** The state of the session `id`, while this page follows it. */
+export function useSessionState(id: string | undefined) {
+  const { controller } = useConnection();
+  return useSyncExternalStore(controller?.subscribe ?? noopSubscribe, () =>
+    id === undefined ? undefined : controller?.getSnapshot().find((state) => state.id === id),
   );
+}
+/** Whether `a` and `b` hold the same items, in the same order. */
+export function sameItems<T>(a: readonly T[], b: readonly T[]) {
+  return a.length === b.length && a.every((item, index) => item === b[index]);
+}
+/** Whether `a` and `b` hold the same values under the same keys. */
+export function sameFields<T extends object>(a: T, b: T) {
+  const keys = Object.keys(a) as (keyof T)[];
+  return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
 }
 /** What Meka last measured in one session's context, while its feed is open. */
 export function useMeasured(id: string) {

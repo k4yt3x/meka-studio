@@ -3,6 +3,7 @@ import type { Schema } from '../api/client';
 import {
   contextQuestion,
   extendHistory,
+  latestOf,
   prependHistory,
   rewindableTurns,
   startHistory,
@@ -114,6 +115,36 @@ it('leaves a page’s leading results to the page before, which holds their call
   // The next page is read from past the results it left, to hold them with their calls.
   expect(opened.before).toBe(11);
   expect(positions(startHistory(items, 11, undefined).messages)).toEqual([10, 11]);
+});
+
+it('keeps its latest messages, and reads what it let go of again as an earlier page', () => {
+  const result = (position: number): Schema['HistoryItem'] => ({
+    type: 'message',
+    position,
+    created_at: '',
+    turn_id: 'b',
+    role: 'user',
+    content: [{ type: 'tool_result', tool_use_id: 'c', is_error: false, content: [] }],
+  });
+  const items = [
+    at(1, 'user', 'a'),
+    at(2, 'assistant', 'a'),
+    at(3, 'user', 'b'),
+    at(4, 'assistant', 'b'),
+    result(5),
+    at(6, 'assistant', 'b'),
+  ];
+  const saved = startHistory(items, 6, undefined);
+  expect(latestOf(saved, 6)).toBe(saved);
+  const kept = latestOf(saved, 3);
+  expect(positions(kept.messages)).toEqual([4, 5, 6]);
+  expect(kept).toMatchObject({ earlier: true, before: 4, position: 6 });
+  const again = prependHistory(kept, items.slice(0, 3), undefined);
+  expect(positions(again.messages)).toEqual([1, 2, 3, 4, 5, 6]);
+  expect(again.earlier).toBe(false);
+  // Two would open on results whose call it lets go of, so it opens after them.
+  expect(positions(latestOf(saved, 2).messages)).toEqual([6]);
+  expect(latestOf(saved, 2).before).toBe(6);
 });
 
 it('takes a row Meka wrote while the page was read once, past the position it reported', () => {

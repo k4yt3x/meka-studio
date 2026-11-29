@@ -1,7 +1,9 @@
 import { useAction } from '../components/actions';
 import { useShortcut } from '../components/use-shortcut';
+import { useStableCallback } from '../components/use-stable-callback';
 import {
   Fragment,
+  memo,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -41,13 +43,18 @@ import type {
   ImageAttachment,
 } from '../session/controller';
 import { compactionFailedNote, compactionNote } from '../session/compaction';
-import { contextQuestion, rewindableTurns, type ConversationMessage } from '../session/history';
+import {
+  answeredCalls,
+  contextQuestion,
+  rewindableTurns,
+  type ConversationMessage,
+} from '../session/history';
 import { isSessionRunning, isSwitchLocked, UnsentMessage } from '../session/controller';
-import { useTextDraft } from '../session/drafts';
-import { subagentsQuery, useContextPositions, useSessionStates } from '../session/hooks';
+import { useDraftConflict, useDraftText, useTextDraft, type TextDraft } from '../session/drafts';
+import { subagentsQuery, useContextPositions, useSessionSelector } from '../session/hooks';
 import { useMarkSeen } from '../session/unread';
 import { useTurnRecords } from '../session/turn-records';
-import { formatWhen } from '../session/turn-summary';
+import { clock, formatWhen } from '../session/turn-summary';
 import { Button } from '../components/ui/button';
 import { Empty, ErrorNotice, Loading } from '../components/common';
 import { NoticeMessage, TurnNotice } from '../components/notice-message';
@@ -208,6 +215,7 @@ export function Conversation({ state }: { state: SessionState }) {
   useEffect(() => () => controller?.watch([]), [controller]);
   const runtime = useRuntime();
   const draft = useTextDraft(runtime.storage, connection?.id ?? '', state.id);
+  const draftConflict = useDraftConflict(draft);
   // A path picked in Files is added to the message being written.
   useMentions(draft.setText);
   const profiles = useResource<Schema['ProfilesResponse']>('/v1/profiles');
@@ -268,13 +276,10 @@ export function Conversation({ state }: { state: SessionState }) {
   // Who says what, for the agent's headings and a reply's actions; see `speakers`.
   const said = useMemo(() => speakers(messages, showTurnContext), [messages, showTurnContext]);
   // What saved history shows already is not shown again.
+  const answered = useMemo(() => answeredCalls(state.saved?.messages ?? []), [state.saved]);
   const { groups: live } = useMemo(
-    () =>
-      liveAfterSaved(
-        groupLiveMessages(state.blocks, state.submissions),
-        state.saved?.messages ?? [],
-      ),
-    [state.blocks, state.submissions, state.saved],
+    () => liveAfterSaved(groupLiveMessages(state.blocks, state.submissions), answered),
+    [state.blocks, state.submissions, answered],
   );
   const activity = responseActivityIndicator(state, live);
   // Live, the same: the agent's words head a block only after someone else's.
@@ -282,8 +287,10 @@ export function Conversation({ state }: { state: SessionState }) {
     index > 0 ? live[index - 1]!.kind !== 'agent' : !said.agentLast;
   // A compaction's own turn, run between turns, compacts until it ends; once the history holds it,
   // its line is drawn where this one was. Its turn wrote nothing else to the history.
-  const ownTurn = state.saved?.messages.filter((message) => message.turn_id === state.turnId);
-  const landed = ownTurn?.length === 1 && Boolean(ownTurn[0]!.compaction);
+  const landed = useMemo(() => {
+    const ownTurn = state.saved?.messages.filter((message) => message.turn_id === state.turnId);
+    return ownTurn?.length === 1 && Boolean(ownTurn[0]!.compaction);
+  }, [state.saved, state.turnId]);
   const waiting =
     (connectionIssue &&
       activity &&
@@ -485,93 +492,153 @@ export function Conversation({ state }: { state: SessionState }) {
     if (target === 'unloaded') readBackToPrompt(node).catch(setFeedbackError);
     else if (target.isConnected) goToPrompt(node, target);
   }
-  const run = (action: () => Promise<unknown>) => void changes.run(action);
-  const resend = (turnId: string, message: string, images: ImageAttachment[], skill: string) =>
-    run(async () => {
-      try {
-        await controller?.resend(state.id, turnId, message, images, skill);
-        setEditing(undefined);
-      } catch (error) {
-        if (!(error instanceof UnsentMessage)) throw error;
-        // The rewind took the message away with its turn, so it goes where it can be sent again.
-        setEditing(undefined);
-        draft.setText((value) => (value.trim() ? `${value}\n\n${error.text}` : error.text));
-        const options = controller?.draft(state.id) ?? emptyComposerOptions;
-        if (error.images.length || error.skill)
-          controller?.saveDraft(state.id, {
-            ...options,
-            images: [...options.images, ...error.images],
-            skill: error.skill || options.skill,
-          });
-        throw new Error(`${error.message} It is back in the message input.`, { cause: error });
+  // Kept under one identity, as the saved messages' actions hold them between renders.
+  const run = useStableCallback((action: () => Promise<unknown>) => void changes.run(action));
+  const resend = useStableCallback(
+    (turnId: string, message: string, images: ImageAttachment[], skill: string) =>
+      run(async () => {
+        try {
+          await controller?.resend(state.id, turnId, message, images, skill);
+          setEditing(undefined);
+        } catch (error) {
+          if (!(error instanceof UnsentMessage)) throw error;
+          // The rewind took the message away with its turn, so it goes where it can be sent again.
+          setEditing(undefined);
+          draft.setText((value) => (value.trim() ? `${value}\n\n${error.text}` : error.text));
+          const options = controller?.draft(state.id) ?? emptyComposerOptions;
+          if (error.images.length || error.skill)
+            controller?.saveDraft(state.id, {
+              ...options,
+              images: [...options.images, ...error.images],
+              skill: error.skill || options.skill,
+            });
+          throw new Error(`${error.message} It is back in the message input.`, { cause: error });
+        }
+      }),
+  );
+  // The saved messages, kept while nothing they show changes, so typing and a turn streaming below
+  // them redraw only what changed.
+  const liveSaysAnything = liveSaysAfter.any;
+  const savedMessages = useMemo(() => {
+    function turnActions(group: HistoryMessage[], position: number) {
+      const first = group[0]!;
+      const kind = kinds[position];
+      // Only a turn the context still holds can be taken back, or branched before.
+      const opened = first.message.turn_id;
+      const turn = opened ? turns.get(opened) : undefined;
+      const turnId = group.at(-1)?.message.turn_id;
+      const record = turnId && turnEnds.get(turnId) === position ? records?.get(turnId) : undefined;
+      const summary = record?.ended_at ? <TurnSummary turn={record} /> : undefined;
+      if (!kind)
+        return summary ? { actions: <TurnActions label="Turn" latest summary={summary} /> } : {};
+      // A reply that goes on past a compaction's line, or is still being written, shows its actions
+      // once, at its end.
+      if (kind === 'reply' && (said.goesOn[position] || (runningTurn && turnId === runningTurn)))
+        return {};
+      const later = (turn?.turns ?? 1) - 1;
+      const removed = `${later} later turn${later === 1 ? '' : 's'}`;
+      const files = 'Files the agent changed stay changed.';
+      if (kind === 'input') {
+        const text = messageText([first.message]);
+        const again = resendable(first.message);
+        const at = first.message.position;
+        // A steer Meka folded into a tool round or a nudge is part of the turn, not its opening.
+        const opens = turn?.start === first.index;
+        return {
+          editor: at !== undefined && editing === at && turn && opens && again && (
+            <MessageEditor
+              initial={again.text}
+              images={again.images.length}
+              disabled={!changeable}
+              confirm={
+                later
+                  ? {
+                      title: 'Send the edited message?',
+                      description: `Its reply and ${removed} are removed first. ${files}`,
+                      action: 'Send',
+                    }
+                  : undefined
+              }
+              onCancel={() => setEditing(undefined)}
+              onSend={(message) => resend(opened!, message, again.images, again.skill)}
+            />
+          ),
+          actions: (
+            <TurnActions
+              label="Message actions"
+              latest={position === latestInput}
+              summary={summary}
+            >
+              <CopyAction text={text} label="Copy message" onError={setFeedbackError} />
+              {canWithdraw && turn && opens && (
+                <>
+                  <HistoryAction
+                    icon={<Pencil size={15} />}
+                    label="Edit and send again"
+                    disabled={!changeable || !again}
+                    confirm={undefined}
+                    onRun={() => setEditing(at)}
+                  />
+                  <HistoryAction
+                    icon={<Trash2 size={15} />}
+                    label="Delete this turn"
+                    danger
+                    disabled={!changeable}
+                    confirm={{
+                      title: 'Delete this turn?',
+                      description: `Your message${later ? ', its reply, and ' + removed : ' and its reply'} are removed. ${files}`,
+                      action: 'Delete',
+                    }}
+                    onRun={() => run(async () => controller?.rewind(state.id, opened!))}
+                  />
+                </>
+              )}
+            </TurnActions>
+          ),
+        };
       }
-    });
-  function turnActions(group: HistoryMessage[], position: number) {
-    const first = group[0]!;
-    const kind = kinds[position];
-    // Only a turn the context still holds can be taken back, or branched before.
-    const opened = first.message.turn_id;
-    const turn = opened ? turns.get(opened) : undefined;
-    const turnId = group.at(-1)?.message.turn_id;
-    const record = turnId && turnEnds.get(turnId) === position ? records?.get(turnId) : undefined;
-    const summary = record?.ended_at ? <TurnSummary turn={record} /> : undefined;
-    if (!kind)
-      return summary ? { actions: <TurnActions label="Turn" latest summary={summary} /> } : {};
-    // A reply that goes on past a compaction's line, or is still being written, shows its actions
-    // once, at its end.
-    if (kind === 'reply' && (said.goesOn[position] || (runningTurn && turnId === runningTurn)))
-      return {};
-    const later = (turn?.turns ?? 1) - 1;
-    const removed = `${later} later turn${later === 1 ? '' : 's'}`;
-    const files = 'Files the agent changed stay changed.';
-    if (kind === 'input') {
-      const text = messageText([first.message]);
-      const again = resendable(first.message);
-      const at = first.message.position;
-      // A steer Meka folded into a tool round or a nudge is part of the turn, not its opening.
-      const opens = turn?.start === first.index;
+      const text = messageText(
+        messages
+          .slice(said.runs[position] ?? position, position + 1)
+          .flat()
+          .flatMap(({ message }) => (message.role === 'assistant' ? [message] : [])),
+      );
+      const opening = turn && saved[turn.start];
+      // A turn a compaction cut in two is held from its first round after it, the agent's: its
+      // message is in the summary, and there is nothing to send again.
+      const again = opening?.role === 'user' ? resendable(opening) : undefined;
       return {
-        editor: at !== undefined && editing === at && turn && opens && again && (
-          <MessageEditor
-            initial={again.text}
-            images={again.images.length}
-            disabled={!changeable}
-            confirm={
-              later
-                ? {
-                    title: 'Send the edited message?',
-                    description: `Its reply and ${removed} are removed first. ${files}`,
-                    action: 'Send',
-                  }
-                : undefined
-            }
-            onCancel={() => setEditing(undefined)}
-            onSend={(message) => resend(opened!, message, again.images, again.skill)}
-          />
-        ),
         actions: (
-          <TurnActions label="Message actions" latest={position === latestInput} summary={summary}>
-            <CopyAction text={text} label="Copy message" onError={setFeedbackError} />
-            {canWithdraw && turn && opens && (
+          <TurnActions label="Reply actions" latest={position === latestReply} summary={summary}>
+            <CopyAction text={text} label="Copy reply" onError={setFeedbackError} />
+            {canWithdraw && turn && (
               <>
                 <HistoryAction
-                  icon={<Pencil size={15} />}
-                  label="Edit and send again"
+                  icon={<RotateCcw size={15} />}
+                  label="Run this turn again"
                   disabled={!changeable || !again}
-                  confirm={undefined}
-                  onRun={() => setEditing(at)}
+                  confirm={
+                    later
+                      ? {
+                          title: 'Run this turn again?',
+                          description: `This reply and ${removed} are removed, then your message is sent again. ${files}`,
+                          action: 'Run again',
+                        }
+                      : undefined
+                  }
+                  onRun={() => again && resend(opened!, again.text, again.images, again.skill)}
                 />
                 <HistoryAction
-                  icon={<Trash2 size={15} />}
-                  label="Delete this turn"
-                  danger
+                  icon={<GitBranch size={15} />}
+                  label="Branch into a new session from here"
                   disabled={!changeable}
-                  confirm={{
-                    title: 'Delete this turn?',
-                    description: `Your message${later ? ', its reply, and ' + removed : ' and its reply'} are removed. ${files}`,
-                    action: 'Delete',
-                  }}
-                  onRun={() => run(async () => controller?.rewind(state.id, opened!))}
+                  confirm={undefined}
+                  onRun={() =>
+                    run(async () => {
+                      const id = await controller?.branch(state.id, turn.next);
+                      if (id) location.hash = '/sessions/' + encodeURIComponent(id);
+                    })
+                  }
                 />
               </>
             )}
@@ -579,55 +646,67 @@ export function Conversation({ state }: { state: SessionState }) {
         ),
       };
     }
-    const text = messageText(
-      messages
-        .slice(said.runs[position] ?? position, position + 1)
-        .flat()
-        .flatMap(({ message }) => (message.role === 'assistant' ? [message] : [])),
-    );
-    const opening = turn && saved[turn.start];
-    // A turn a compaction cut in two is held from its first round after it, the agent's: its
-    // message is in the summary, and there is nothing to send again.
-    const again = opening?.role === 'user' ? resendable(opening) : undefined;
-    return {
-      actions: (
-        <TurnActions label="Reply actions" latest={position === latestReply} summary={summary}>
-          <CopyAction text={text} label="Copy reply" onError={setFeedbackError} />
-          {canWithdraw && turn && (
-            <>
-              <HistoryAction
-                icon={<RotateCcw size={15} />}
-                label="Run this turn again"
-                disabled={!changeable || !again}
-                confirm={
-                  later
-                    ? {
-                        title: 'Run this turn again?',
-                        description: `This reply and ${removed} are removed, then your message is sent again. ${files}`,
-                        action: 'Run again',
-                      }
-                    : undefined
-                }
-                onRun={() => again && resend(opened!, again.text, again.images, again.skill)}
-              />
-              <HistoryAction
-                icon={<GitBranch size={15} />}
-                label="Branch into a new session from here"
-                disabled={!changeable}
-                confirm={undefined}
-                onRun={() =>
-                  run(async () => {
-                    const id = await controller?.branch(state.id, turn.next);
-                    if (id) location.hash = '/sessions/' + encodeURIComponent(id);
-                  })
-                }
-              />
-            </>
-          )}
-        </TurnActions>
-      ),
-    };
-  }
+    return messages.map((group, position) => (
+      <Message
+        key={group[0]!.message.position}
+        position={group[0]!.message.position}
+        headed={said.heads[position] ?? true}
+        sessionId={state.id}
+        messages={group}
+        toolResults={history.results}
+        showTurnContext={showTurnContext}
+        fromPerson={fromPerson}
+        fold={foldSteps}
+        ended={
+          !runningTurn ||
+          group.at(-1)?.message.turn_id !== runningTurn ||
+          savedSaysAfter[position]! ||
+          liveSaysAnything
+        }
+        hold={showLatest}
+        prompt={prompts[position]}
+        {...turnActions(group, position)}
+      />
+    ));
+  }, [
+    canWithdraw,
+    changeable,
+    controller,
+    editing,
+    foldSteps,
+    fromPerson,
+    history.results,
+    kinds,
+    latestInput,
+    latestReply,
+    liveSaysAnything,
+    messages,
+    prompts,
+    records,
+    resend,
+    run,
+    runningTurn,
+    said,
+    saved,
+    savedSaysAfter,
+    showLatest,
+    showTurnContext,
+    state.id,
+    turnEnds,
+    turns,
+  ]);
+  // While the reader follows the latest, the conversation holds the history's last pages alone, so
+  // a long session does not grow the page without end; reading up reads earlier ones again.
+  useEffect(() => {
+    if (following.current && !held.current && !seek.current && editing === undefined)
+      controller?.keepLatest(state.id);
+  }, [controller, state.id, state.saved, editing]);
+  // A long running turn's finished rounds move from live to saved, below the reader following the
+  // latest; one reading further up has nothing move under them.
+  const liveBlocks = state.blocks.length;
+  useEffect(() => {
+    if (following.current && !held.current && !seek.current) controller?.readRounds(state.id);
+  }, [controller, state.id, liveBlocks]);
   const key = connection?.id + ':' + state.id;
   // Kept as the reader scrolls: once this unmounts, its scroller is detached and reads 0.
   useLayoutEffect(() => {
@@ -776,28 +855,7 @@ export function Conversation({ state }: { state: SessionState }) {
                 !notices.length &&
                 !recovered.length &&
                 !queued.length && <Empty title="Send a message to begin" />}
-              {messages.map((group, position) => (
-                <Message
-                  key={group[0]!.message.position}
-                  position={group[0]!.message.position}
-                  headed={said.heads[position] ?? true}
-                  sessionId={state.id}
-                  messages={group}
-                  toolResults={history.results}
-                  showTurnContext={showTurnContext}
-                  fromPerson={fromPerson}
-                  fold={foldSteps}
-                  ended={
-                    !runningTurn ||
-                    group.at(-1)?.message.turn_id !== runningTurn ||
-                    savedSaysAfter[position]! ||
-                    liveSaysAfter.any
-                  }
-                  hold={showLatest}
-                  prompt={prompts[position]}
-                  {...turnActions(group, position)}
-                />
-              ))}
+              {savedMessages}
               {(live.length > 0 || waiting) && (
                 <section className="live-preview">
                   {live.map((group, index) => (
@@ -879,7 +937,7 @@ export function Conversation({ state }: { state: SessionState }) {
                   }}
                 />
               )}
-              {draft.conflict && (
+              {draftConflict && (
                 <div className="notice">
                   <div>
                     <p>This draft changed in another tab. Choose which version to keep.</p>
@@ -1197,7 +1255,12 @@ function LiveBlocks({
   };
   const render = ({ block, index }: LiveItem) =>
     block.kind === 'tool' ? (
-      <Tool key={block.id} tool={state.tools[block.id]} sessionId={state.id} />
+      <Tool
+        key={block.id}
+        tool={state.tools[block.id]}
+        sessionId={state.id}
+        turnId={state.turnId}
+      />
     ) : block.kind === 'thinking' ? (
       <Thinking
         key={index}
@@ -1437,6 +1500,7 @@ function Message({
       key={`${at.get(messageIndex)}:${index}`}
       block={block}
       sessionId={sessionId}
+      turnId={turnOf.get(messageIndex)}
       result={block.type === 'tool_use' ? toolResults.get(block) : undefined}
       asWritten={fromPerson && message.role === 'user'}
     />
@@ -1501,11 +1565,7 @@ function MessageHeader({
   return (
     <header>
       <span>{author}</span>
-      {createdAt && (
-        <time dateTime={createdAt}>
-          {new Date(createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-        </time>
-      )}
+      {createdAt && <time dateTime={createdAt}>{clock(new Date(createdAt))}</time>}
       {(status || actions) && (
         <div className="message-meta">
           {status && (
@@ -1655,10 +1715,7 @@ function InboxRetry({ item }: { item: Schema['InboxItemView'] | undefined }) {
   // A session another process holds sets a time too, with no error: nothing failed then.
   const problem = problemText(item?.last_error);
   if (item?.state !== 'pending' || !item.not_before || !problem) return null;
-  const at = new Date(item.not_before).toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const at = clock(new Date(item.not_before));
   return (
     <p className="muted small">
       Next attempt at {at} · {problem}
@@ -1699,11 +1756,14 @@ function WithdrawMessage({
 function ContentBlock({
   block,
   sessionId,
+  turnId,
   result,
   asWritten = false,
 }: {
   block: ShownBlock;
   sessionId: string;
+  /** The turn it is part of, which names its tool calls. */
+  turnId?: string | undefined;
   result?: ToolResultBlock | undefined;
   /** Whether its words are a person's, shown as written rather than as Markdown. */
   asWritten?: boolean;
@@ -1751,6 +1811,7 @@ function ContentBlock({
     case 'tool_use':
       return (
         <ToolCard
+          call={`${sessionId}:${turnId ?? ''}:${block.id}`}
           name={block.name}
           input={block.input}
           status={result ? (result.is_error ? 'Error' : 'Completed') : 'Arguments'}
@@ -1843,10 +1904,20 @@ function ToolOutput({ children, label = 'Tool result' }: { children: ReactNode; 
     </div>
   );
 }
-function Tool({ tool, sessionId }: { tool: LiveTool | undefined; sessionId: string }) {
+/** A tool call of the turn running, drawn again only as it changes, not as the turn streams on. */
+const Tool = memo(function Tool({
+  tool,
+  sessionId,
+  turnId,
+}: {
+  tool: LiveTool | undefined;
+  sessionId: string;
+  turnId: string | undefined;
+}) {
   if (!tool) return null;
   return (
     <ToolCard
+      call={`${sessionId}:${turnId ?? ''}:${tool.id}`}
       name={tool.name}
       input={tool.input}
       displaySummary={tool.displaySummary}
@@ -1895,7 +1966,7 @@ function Tool({ tool, sessionId }: { tool: LiveTool | undefined; sessionId: stri
       )}
     </ToolCard>
   );
-}
+});
 /**
  * The sub-agent an `agent_spawn` or `agent_followup` call runs, and while it runs, the calls it
  * has made. Its own feed names the call; otherwise a follow-up names the sub-agent, perhaps by a
@@ -1917,8 +1988,12 @@ function SubagentSection({
 }) {
   const { api, connection } = useConnection();
   const children = useQuery(subagentsQuery(api, connection, sessionId)).data?.sessions;
-  const running = useSessionStates().find(
-    ({ spawnedBy }) => spawnedBy?.sessionId === sessionId && spawnedBy.toolCallId === call,
+  const running = useSessionSelector(
+    (states) =>
+      states.find(
+        ({ spawnedBy }) => spawnedBy?.sessionId === sessionId && spawnedBy.toolCallId === call,
+      ),
+    Object.is,
   );
   // A report too large to keep inline keeps its opening, header included, as its preview.
   const [report = ''] = resultParts(result ?? []).flatMap((part) =>
@@ -1964,7 +2039,7 @@ function Composer({
   onAccepted,
 }: {
   state: SessionState;
-  draft: ReturnType<typeof useTextDraft>;
+  draft: TextDraft;
   profiles: Schema['ProfileView'][];
   onError: (error: unknown) => void;
   inputHeight: number;
@@ -2010,7 +2085,8 @@ function Composer({
   const direct = images.length > 0 || Boolean(skill) || retention !== 'keep';
   const uncertain = state.submissions.find((s) => s.state === 'uncertain');
   const pending = state.submissions.some((s) => s.state === 'sending');
-  const hasText = Boolean(draft.text.trim());
+  const text = useDraftText(draft);
+  const hasText = Boolean(text.trim());
   const hasMessage = hasText || images.length > 0 || Boolean(skill);
   const showStop = running && !hasText;
   const actionKind = showStop
@@ -2046,7 +2122,7 @@ function Composer({
   async function send() {
     await action.run(async () => {
       if (blocked || !hasMessage || !controller) return;
-      const submitted = draft.text;
+      const submitted = text;
       const ok = await controller.submitMessage(state.id, submitted, options);
       if (ok) {
         onAccepted(submitted);
@@ -2082,7 +2158,7 @@ function Composer({
     <MessageComposer
       above={<ChecklistStrip items={state.session?.checklist ?? []} />}
       meter={state.session ? <ContextMeter session={state.id} /> : undefined}
-      text={draft.text}
+      text={text}
       onTextChange={draft.setText}
       readOnly={!canWrite || Boolean(state.session?.parent_id) || state.deleting}
       focusId={state.id}

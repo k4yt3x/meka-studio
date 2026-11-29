@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.46.2] - 2026-11-29
+
+### Changed
+
+- Following the latest, a conversation holds at most 200 messages; older ones load as you scroll up.
+
+### Fixed
+
+- Typing and streamed replies no longer slow down as a long session and its sub-agents run on.
+
 ## [0.46.1] - 2026-11-24
 
 ### Fixed
@@ -872,7 +882,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Light and dark themes, narrow layouts, and collapsible, resizable session panels.
 - Hosting at the root or a subpath, with GitHub Pages deployment on version tags.
 
-[Unreleased]: https://github.com/k4yt3x/meka-studio/compare/0.46.1...HEAD
+[Unreleased]: https://github.com/k4yt3x/meka-studio/compare/0.46.2...HEAD
+[0.46.2]: https://github.com/k4yt3x/meka-studio/compare/0.46.1...0.46.2
 [0.46.1]: https://github.com/k4yt3x/meka-studio/compare/0.46.0...0.46.1
 [0.46.0]: https://github.com/k4yt3x/meka-studio/compare/0.45.1...0.46.0
 [0.45.1]: https://github.com/k4yt3x/meka-studio/compare/0.45.0...0.45.1

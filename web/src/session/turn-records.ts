@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { sessionPath, type Schema } from '../api/client';
 import { useConnection } from '../connections/context';
@@ -34,7 +35,8 @@ function loadedTurns(messages: readonly ConversationMessage[] | undefined) {
  */
 export function useTurnRecords(state: SessionState) {
   const { api, connection } = useConnection();
-  const { oldest, newest } = loadedTurns(state.saved?.messages);
+  const saved = state.saved;
+  const { oldest, newest } = useMemo(() => loadedTurns(saved?.messages), [saved]);
   const running = isSessionRunning(state);
   return useQuery({
     queryKey: [connection?.id, connection?.authority, 'turns', state.id, oldest, newest, running],

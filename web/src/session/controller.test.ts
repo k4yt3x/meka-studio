@@ -1128,6 +1128,8 @@ it.each([
   await f.event(name, { turn_id: 'turn', ...payload });
   expect(f.state().textStreaming).toBe(false);
   expect(f.state().running).toBe(true);
+  // What streamed is shown a moment later; the text's own timeout is gone.
+  await vi.advanceTimersByTimeAsync(50);
   expect(vi.getTimerCount()).toBe(0);
 });
 
@@ -1167,9 +1169,30 @@ it('cancels an active text timeout when the connection is disposed', async () =>
   vi.useFakeTimers();
   await f.event('turn.started', { turn_id: 'turn' });
   await f.event('assistant_text.delta', { turn_id: 'turn', text: 'Reply' });
-  expect(vi.getTimerCount()).toBe(1);
+  // The text's timeout, and the one that shows what streamed.
+  expect(vi.getTimerCount()).toBe(2);
   f.controller.dispose();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it('shows what streams a moment later, many pieces at once', async () => {
+  const f = await fixture();
+  vi.useFakeTimers();
+  await f.event('turn.started', { turn_id: 'turn' });
+  const listener = vi.fn();
+  f.controller.subscribe(listener);
+  await f.event('assistant_text.delta', { turn_id: 'turn', text: 'Let me ' });
+  await f.event('assistant_text.delta', { turn_id: 'turn', text: 'check.' });
+  expect(f.state().blocks).toEqual([{ kind: 'text', text: 'Let me check.' }]);
+  expect(listener).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(50);
+  expect(listener).toHaveBeenCalledTimes(1);
+  // Anything else is shown at once, with what streamed before it.
+  await f.event('assistant_text.delta', { turn_id: 'turn', text: ' Done.' });
+  await f.event('tool_call.executing', { turn_id: 'turn', id: 'tool', name: 'ls', input: {} });
+  expect(listener).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(50);
+  expect(listener).toHaveBeenCalledTimes(2);
 });
 
 it('waits for Retry-After before reconnecting a throttled stream', async () => {
@@ -2488,6 +2511,85 @@ it('reads only what came after the history it holds, keeping earlier pages', asy
     Array.from({ length: 202 }, (_, index) => `message ${index + 50}`),
   );
   expect(state().saved?.position).toBe(252);
+});
+
+it('lets go of all but the last page once it holds more than two, to read again as earlier', async () => {
+  const f = await fixture();
+  f.history.sayAll(Array.from({ length: 250 }, (_, index) => said(index)));
+  const { controller, state } = await reopened(f);
+  await controller.earlier('s');
+  controller.keepLatest('s');
+  expect(state().saved?.messages).toHaveLength(200);
+  f.history.say(said(250));
+  await controller.refresh('s');
+  controller.keepLatest('s');
+  expect(texts(state().saved?.messages)).toEqual(
+    Array.from({ length: 100 }, (_, index) => `message ${index + 151}`),
+  );
+  expect(state().saved?.earlier).toBe(true);
+  await controller.earlier('s');
+  expect(texts(state().saved?.messages)).toEqual(
+    Array.from({ length: 200 }, (_, index) => `message ${index + 51}`),
+  );
+});
+
+it('keeps what a read back through earlier history reads, letting go of nothing meanwhile', async () => {
+  const f = await fixture();
+  f.history.sayAll(Array.from({ length: 50 }, (_, index) => said(index)));
+  const { controller, state } = await reopened(f, { pageSize: 10 });
+  // As the conversation would, following the latest while the read goes on.
+  await controller.readEarlierUntil('s', async (saved) => {
+    controller.keepLatest('s');
+    await Promise.resolve();
+    return saved.messages.length >= 50;
+  });
+  expect(state().saved?.messages).toHaveLength(50);
+  controller.keepLatest('s');
+  expect(state().saved?.messages).toHaveLength(10);
+});
+
+it('reads a long turn’s finished rounds while it runs, keeping them without their output', async () => {
+  const f = await fixture();
+  f.session.turn_in_flight = true;
+  await f.event('turn.started', { turn_id: 'turn' });
+  const call = async (id: string) => {
+    await f.event('tool_call.executing', { turn_id: 'turn', id, name: 'ls', input: { path: id } });
+    await f.event('tool_call.output_delta', { turn_id: 'turn', id, chunk: 'listing' });
+    await f.event('tool_call.completed', { turn_id: 'turn', id, is_error: false, content: [] });
+  };
+  const reads = () =>
+    vi.mocked(f.api.get).mock.calls.filter(([path]) => path.endsWith('/history')).length;
+  vi.mocked(f.api.get).mockClear();
+  for (let index = 0; index < 60; index++) await call(`call-${index}`);
+  // Sixty blocks are shown live as they are.
+  f.controller.readRounds('s');
+  expect(reads()).toBe(0);
+  f.history.sayAll([
+    {
+      role: 'assistant',
+      content: [{ type: 'tool_use', id: 'call-0', name: 'ls', input: { path: 'call-0' } }],
+      turn_id: 'turn',
+    },
+    {
+      role: 'user',
+      content: [{ type: 'tool_result', tool_use_id: 'call-0', is_error: false, content: [] }],
+      turn_id: 'turn',
+    },
+  ]);
+  await call('call-60');
+  f.controller.readRounds('s');
+  await vi.waitFor(() => expect(state().saved?.messages).toHaveLength(2));
+  function state() {
+    return f.state();
+  }
+  expect(state().tools['call-0']).toMatchObject({ state: 'completed', output: '', content: [] });
+  expect(state().tools['call-0']?.input).toBeUndefined();
+  expect(state().tools['call-1']).toMatchObject({ output: 'listing', input: { path: 'call-1' } });
+  expect(state().running).toBe(true);
+  // Not again for a while.
+  await call('call-61');
+  f.controller.readRounds('s');
+  expect(reads()).toBe(1);
 });
 
 /** A feed replaying a turn's end as the session opens asks for its history while it is read. */

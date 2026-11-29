@@ -4,7 +4,7 @@ import type { ConnectionRuntime } from './connections/runtime';
 import { RuntimeContext, useConnection, useRuntime, useSettings } from './connections/context';
 import { SignIn } from './features/sign-in';
 import { Unavailable } from './features/unavailable';
-import { useSessionStates } from './session/hooks';
+import { sameItems, useSessionSelector } from './session/hooks';
 import { Button } from './components/ui/button';
 import { ErrorNotice, Loading } from './components/common';
 import { ConnectionBanner } from './components/connection-banner';
@@ -41,7 +41,11 @@ function Workspace() {
   const runtime = useRuntime();
   const settings = useSettings();
   const location = useLocation();
-  const sessions = useSessionStates();
+  // The approvals waiting in every session followed, which redraw this only as they change.
+  const approvals = useSessionSelector(
+    (states) => states.flatMap((session) => session.approvals),
+    sameItems,
+  );
   // Meka's server feed, followed on every page: the session list reads it, and any turn ending
   // alerts by it.
   useEffect(() => state.controller?.followServer(), [state.controller]);
@@ -78,7 +82,8 @@ function Workspace() {
     if (!canCreate) return;
     const inView = /^\/sessions\/([^/]+)$/.exec(location.pathname)?.[1];
     newConversation.prepare(
-      sessions.find((session) => session.id === inView && !session.deleting)?.session,
+      state.controller?.getSnapshot().find((session) => session.id === inView && !session.deleting)
+        ?.session,
       setup,
     );
     setSearchRequested(false);
@@ -154,7 +159,7 @@ function Workspace() {
     return () => clearInterval(timer);
   }, [state.controller]);
   // The app icon's badge counts the approvals waiting, as push notifications set it.
-  const waiting = sessions.reduce((sum, s) => sum + s.approvals.length, 0);
+  const waiting = approvals.length;
   useEffect(() => {
     const badge = navigator as Navigator & {
       setAppBadge?: (count: number) => Promise<void>;
@@ -261,15 +266,12 @@ function Workspace() {
               </p>
             )}
             <div className="approval-tray" role="region" aria-label="Pending approvals">
-              {sessions
-                .flatMap((s) => s.approvals)
-                .map((approval) => (
-                  <PromptCard key={approval.id} approval={approval} />
-                ))}
+              {approvals.map((approval) => (
+                <PromptCard key={approval.id} approval={approval} />
+              ))}
             </div>
             <span className="sr-only" aria-live="polite">
-              {sessions.reduce((sum, s) => sum + s.approvals.length, 0)} approvals waiting.{' '}
-              {location.pathname.split('/')[1] || 'Sessions'} view.
+              {waiting} approvals waiting. {location.pathname.split('/')[1] || 'Sessions'} view.
             </span>
           </div>
         </div>

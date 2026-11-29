@@ -3,7 +3,7 @@ import { useInfiniteQuery, useQueries, useQuery, type InfiniteData } from '@tans
 import { Import, PanelLeftClose, Plus, Search, X } from 'lucide-react';
 import { sessionPath, type Schema } from '../api/client';
 import { useCan, useConnection, useResource, useRuntime } from '../connections/context';
-import { subagentsQuery, useSessionStates } from '../session/hooks';
+import { sameFields, subagentsQuery, useSessionSelector } from '../session/hooks';
 import { isSessionRunning, type SessionState } from '../session/controller';
 import {
   mostUrgent,
@@ -40,6 +40,18 @@ import {
 import { SIDEBAR_PAGES, type SidebarPage } from './sidebar-pages';
 import { useShortcut } from '../components/use-shortcut';
 import { adjacentSession, shortcutAttribute, shortcutHint } from '../components/shortcut-keys';
+
+/** What a row shows of a session this page follows, which its turn's every word does not change. */
+function rowOf(state: SessionState) {
+  return {
+    id: state.id,
+    session: state.session,
+    approvals: state.approvals,
+    running: isSessionRunning(state),
+    deleting: state.deleting,
+  };
+}
+type LiveRow = ReturnType<typeof rowOf>;
 
 // Outside the component, as the React Compiler takes this address change for one made in render.
 function showSession(id: string) {
@@ -100,7 +112,10 @@ export function SessionList({
   const authority = connection?.authority;
   const runtime = useRuntime();
   const canWrite = useCan('sessions:w');
-  const sessions = useSessionStates();
+  const sessions = useSessionSelector(
+    (states) => states.map(rowOf),
+    (a, b) => a.length === b.length && a.every((row, index) => sameFields(row, b[index]!)),
+  );
   const action = useAction();
   const sessionItems = useRef<HTMLDivElement>(null);
   const searchToggle = useRef<HTMLButtonElement>(null);
@@ -359,7 +374,7 @@ export function SessionList({
     runtime.storage.seenBaseline(connection.id, newest ?? new Date(0).toISOString());
   }, [runtime.storage, connection, firstPage]);
   // Attended sessions can read their record after a turn before the list is read again.
-  const latest = <T extends Schema['SessionResponse']>(item: T, live: SessionState | undefined) =>
+  const latest = <T extends Schema['SessionResponse']>(item: T, live: LiveRow | undefined) =>
     live?.session && Date.parse(live.session.updated_at) > Date.parse(item.updated_at)
       ? { ...item, ...live.session }
       : item;
@@ -367,7 +382,7 @@ export function SessionList({
   function statusOf<T extends Schema['SessionResponse']>(listed: T) {
     const live = state(listed.id);
     const item = latest(listed, live);
-    const running = item.turn_in_flight || Boolean(live && isSessionRunning(live));
+    const running = item.turn_in_flight || Boolean(live?.running);
     const status = sessionStatus({
       session: item,
       live,

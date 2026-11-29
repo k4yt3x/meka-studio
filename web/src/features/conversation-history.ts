@@ -473,15 +473,8 @@ export type LiveGroup = ReturnType<typeof groupLiveMessages>[number];
  */
 export function liveAfterSaved(
   groups: readonly LiveGroup[],
-  saved: readonly ConversationMessage[],
+  savedCalls: ReadonlySet<string>,
 ): { groups: LiveGroup[] } {
-  const savedCalls = new Set(
-    saved.flatMap((message) =>
-      message.content.flatMap((block) =>
-        block.type === 'tool_result' && block.tool_use_id ? [block.tool_use_id] : [],
-      ),
-    ),
-  );
   let last: { group: number; block: number } | undefined;
   groups.forEach((group, groupIndex) => {
     if (group.kind === 'agent')

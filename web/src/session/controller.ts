@@ -14,8 +14,10 @@ import { emptyComposerOptions } from './composer-options';
 import { parseEvent, record, SseParser, string, type EventData, type SseFrame } from './events';
 import { createId } from '../identifiers';
 import {
+  answeredCalls,
   contextQuestion,
   extendHistory,
+  latestOf,
   prependHistory,
   rewindableTurns,
   startHistory,
@@ -183,6 +185,10 @@ interface Entry {
   /** The last page of the history, read while this tab held none. */
   lastPage?: Promise<SavedHistory> | undefined;
   notificationsSince: number;
+  /** When the running turn's finished rounds were last read as history. */
+  roundsReadAt?: number;
+  /** How many reads back through earlier history are under way. */
+  readingBack?: number;
   textIdleTimer?: ReturnType<typeof setTimeout>;
   preparing?: string;
 }
@@ -226,6 +232,15 @@ function isUnloaded(error: unknown) {
   return error instanceof ApiError && error.status === 409 && error.is('session-not-loaded');
 }
 const unloadedRetry = 15000;
+/**
+ * How long what streams in a turn, its words and its commands' output, waits to be shown, so a
+ * fast stream redraws the page a few dozen times a second rather than for every piece.
+ */
+const STREAM_PAINT_MS = 33;
+/** How many live blocks a running turn shows before its finished rounds are read as history. */
+const LIVE_BLOCKS = 60;
+/** How often a running turn's finished rounds are read as history, at most. */
+const ROUNDS_READ_MS = 15_000;
 function needsFollowing(submission: Submission) {
   return (
     ['sending', 'uncertain', 'running'].includes(submission.state) ||
@@ -301,6 +316,24 @@ function turnBody(message: string, options: ComposerOptions): Schema['TurnReques
   };
 }
 
+/**
+ * A running turn's tool calls, those `saved` holds the results of, which the conversation shows from
+ * there rather than live, kept without what they took in and gave back.
+ */
+function shownLive(tools: Record<string, LiveTool>, saved: SavedHistory) {
+  const held = answeredCalls(saved.messages);
+  let changed = false;
+  const kept = Object.fromEntries(
+    Object.entries(tools).map(([key, tool]) => {
+      const finished = tool.state === 'completed' || tool.state === 'error';
+      const light = !tool.output && !tool.content.length && tool.input === undefined;
+      if (!finished || light || !held.has(tool.id)) return [key, tool];
+      changed = true;
+      return [key, { ...tool, input: undefined, output: '', content: [] }];
+    }),
+  );
+  return changed ? kept : tools;
+}
 /** Keeps a set of recent ids to its newest 50. */
 function limit(set: Set<string>) {
   if (set.size > 50) set.delete(set.values().next().value!);
@@ -319,7 +352,7 @@ export class SessionController {
   saveDraft(id: string, draft: ComposerOptions) {
     if (this.disposed) return;
     this.drafts.set(id, draft);
-    for (const listener of this.listeners) listener();
+    this.notify();
   }
   private listeners = new Set<() => void>();
   private snapshot: SessionState[] = [];
@@ -468,7 +501,8 @@ export class SessionController {
   private inCompactionTurn(entry: Entry) {
     return entry.compactionTurn !== undefined && entry.compactionTurn === entry.state.turnId;
   }
-  private publish(entry: Entry, patch: Partial<SessionState> = {}) {
+  /** Changes `entry`'s state by `patch` and tells the page, or with `soon`, tells it shortly. */
+  private publish(entry: Entry, patch: Partial<SessionState> = {}, soon = false) {
     if (this.disposed || this.entries.get(entry.state.id) !== entry) return;
     entry.state = { ...entry.state, ...patch, revision: entry.state.revision + 1 };
     if (
@@ -481,6 +515,13 @@ export class SessionController {
       entry.state.textStreaming = false;
     }
     this.snapshot = [...this.entries.values()].map((e) => e.state);
+    if (soon) this.notifyTimer ??= setTimeout(() => this.notify(), STREAM_PAINT_MS);
+    else this.notify();
+  }
+  private notifyTimer: ReturnType<typeof setTimeout> | undefined;
+  private notify() {
+    clearTimeout(this.notifyTimer);
+    this.notifyTimer = undefined;
     for (const listener of this.listeners) listener();
   }
   private noteTextStreaming(entry: Entry) {
@@ -568,6 +609,45 @@ export class SessionController {
       entry.abort.abort();
       this.publish(entry, { feed: 'closed' });
     }
+  }
+  /**
+   * Lets go of the session `id`'s history before its last page, to be read again as earlier pages,
+   * once it holds more than two pages: for the conversation shown while the reader follows the
+   * latest, so a long session does not grow the page without end. Not while earlier history is
+   * being read, which needs what it reads kept.
+   */
+  keepLatest(id: string) {
+    const entry = this.entries.get(id);
+    const saved = entry?.state.saved;
+    if (
+      !entry ||
+      !saved ||
+      entry.loadingEarlier ||
+      entry.readingBack ||
+      saved.messages.length <= this.pageSize() * 2
+    )
+      return;
+    this.publish(entry, { saved: latestOf(saved, this.pageSize()) });
+  }
+  /**
+   * Reads the session `id`'s running turn's finished rounds as history, which the conversation
+   * shows in their place, so what it shows live stays short: for the conversation shown while the
+   * reader follows the latest, at most every {@link ROUNDS_READ_MS}, once the turn holds more than
+   * {@link LIVE_BLOCKS} blocks.
+   */
+  readRounds(id: string) {
+    const entry = this.entries.get(id);
+    const now = Date.now();
+    if (
+      !entry ||
+      entry.abort.signal.aborted ||
+      !entry.state.running ||
+      entry.state.blocks.length <= LIVE_BLOCKS ||
+      now - (entry.roundsReadAt ?? 0) < ROUNDS_READ_MS
+    )
+      return;
+    entry.roundsReadAt = now;
+    void this.refresh(id);
   }
   /** Session feeds attend to answer prompts; a sub-agent's is only read. */
   private attends(entry: Entry) {
@@ -920,7 +1000,7 @@ export class SessionController {
       const tail = blocks.at(-1);
       const textStreaming = tail?.kind === 'text' && Boolean(tail.text.trim());
       if (textStreaming) this.noteTextStreaming(entry);
-      this.publish(entry, { blocks, textStreaming });
+      this.publish(entry, { blocks, textStreaming }, true);
     } else if (frame.event === 'thinking.redacted') {
       this.publish(entry, {
         textStreaming: false,
@@ -1027,11 +1107,15 @@ export class SessionController {
         tool.progress = [data.progress, data.total ? `/ ${String(data.total)}` : '', data.message]
           .filter((v) => v !== undefined)
           .join(' ');
-      this.publish(entry, {
-        textStreaming: false,
-        tools: { ...tools, [id]: tool },
-        ...(!old ? { blocks: [...blocks, { kind: 'tool', id }] } : {}),
-      });
+      this.publish(
+        entry,
+        {
+          textStreaming: false,
+          tools: { ...tools, [id]: tool },
+          ...(!old ? { blocks: [...blocks, { kind: 'tool', id }] } : {}),
+        },
+        frame.event === 'tool_call.output_delta' || frame.event === 'tool_call.progress',
+      );
     } else if (
       (frame.event === 'approval.requested' || frame.event === 'elicitation.requested') &&
       !state.session?.parent_id
@@ -1503,7 +1587,7 @@ export class SessionController {
         submissions,
         blocks,
         ...(epoch === entry.epoch ? { running: session.turn_in_flight } : {}),
-        ...(reconciled ? { tools: {} } : {}),
+        tools: reconciled ? {} : shownLive(entry.state.tools, saved),
       });
       if (pendingInbox.length || wasFollowed) this.release(entry);
     } catch (error) {
@@ -1572,12 +1656,17 @@ export class SessionController {
   async readEarlierUntil(id: string, enough: (saved: SavedHistory) => boolean | Promise<boolean>) {
     const entry = this.entries.get(id);
     if (!entry) return;
-    for (let page = 0; page < 50; page++) {
-      const saved = entry.state.saved;
-      if (!saved || (await enough(saved)) || !saved.earlier) return;
-      await this.earlier(id);
-      // A read that failed, or found nothing, moves nothing.
-      if (entry.state.saved?.before === saved.before) return;
+    entry.readingBack = (entry.readingBack ?? 0) + 1;
+    try {
+      for (let page = 0; page < 50; page++) {
+        const saved = entry.state.saved;
+        if (!saved || (await enough(saved)) || !saved.earlier) return;
+        await this.earlier(id);
+        // A read that failed, or found nothing, moves nothing.
+        if (entry.state.saved?.before === saved.before) return;
+      }
+    } finally {
+      entry.readingBack--;
     }
   }
   private async readEarlier(entry: Entry, before: number) {
@@ -2254,6 +2343,7 @@ export class SessionController {
   }
   dispose() {
     this.disposed = true;
+    clearTimeout(this.notifyTimer);
     this.lifetime.abort();
     this.server?.dispose();
     this.server = undefined;

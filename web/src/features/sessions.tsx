@@ -45,8 +45,14 @@ import { editorStore, saveFirst, useEditorStore } from '../editor/use-editor';
 import { terminalOf, type Opening } from '../editor/store';
 import { basename, join, parent } from '../files/paths';
 import { focusMessage, WorkspaceProvider, type Workspace } from '../components/workspace';
-import { useSessionContext, useSessionMetadata, useSessionStates } from '../session/hooks';
-import { isSessionRunning } from '../session/controller';
+import {
+  sameFields,
+  useSessionContext,
+  useSessionMetadata,
+  useSessionSelector,
+  useSessionState,
+} from '../session/hooks';
+import { isSessionRunning, type SessionState } from '../session/controller';
 import { compactionNote } from '../session/compaction';
 import { useLocation, useParams } from '@tanstack/react-router';
 import { Button } from '../components/ui/button';
@@ -88,6 +94,25 @@ import { useOpenSettings } from '../components/settings-control';
 
 const NO_TERMINALS: readonly Gateway['TerminalView'][] = [];
 
+/** What the workspace shows of a session, which its turn's every word does not change. */
+function workspaceView(state: SessionState | undefined) {
+  return (
+    state && {
+      id: state.id,
+      session: state.session,
+      deleting: state.deleting,
+      settingsPending: state.settingsPending,
+      feed: state.feed,
+      error: state.error,
+      running: isSessionRunning(state),
+    }
+  );
+}
+/** The conversation of the session `id`, following its state as its turns stream in. */
+function SessionConversation({ id }: { id: string }) {
+  const state = useSessionState(id);
+  return state ? <Conversation state={state} /> : null;
+}
 /** Gives the keyboard to the first of `selector` that shows, once the change before is drawn. */
 function focusShown(selector: string) {
   requestAnimationFrame(() =>
@@ -142,8 +167,10 @@ export function SessionsPage({
     observer.observe(element);
     return () => observer.disconnect();
   }, [canRead]);
-  const sessions = useSessionStates();
-  const selected = sessions.find((s) => s.id === id);
+  const selected = useSessionSelector(
+    (states) => workspaceView(states.find((s) => s.id === id)),
+    (a, b) => a === b || (a !== undefined && b !== undefined && sameFields(a, b)),
+  );
   // Both read again while failing, as what was open before a reload waits for them.
   const status = useGateway<Gateway['StatusView']>('/api/status', undefined, true, whileFailing);
   const terminalEnabled = status.data?.features.terminal ?? false;
@@ -432,7 +459,7 @@ export function SessionsPage({
     },
     [headingKey],
   );
-  const selectedRunning = selected ? isSessionRunning(selected) : false;
+  const selectedRunning = selected?.running ?? false;
   const runningTasks = useRunningTasks(
     selected?.session ? selected.id : undefined,
     selectedRunning,
@@ -728,9 +755,9 @@ export function SessionsPage({
               {!id ? (
                 <NewConversation />
               ) : selected?.session ? (
-                <Conversation
+                <SessionConversation
                   key={`${state.connection?.id}:${state.connection?.authority}:${selected.id}`}
-                  state={selected}
+                  id={selected.id}
                 />
               ) : (
                 <div className="page">

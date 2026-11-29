@@ -1,18 +1,33 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 
+/**
+ * The padding last measured, until something that may change it happens: reading it is asked of
+ * every render of what uses it, and measuring makes the browser work out the page's styles first.
+ */
+let padding: string | undefined;
 function subscribePadding(listener: () => void) {
+  const changed = () => {
+    padding = undefined;
+    listener();
+  };
+  // What changed while nothing listened is measured again.
+  padding = undefined;
   const viewport = window.visualViewport;
-  window.addEventListener('resize', listener);
-  viewport?.addEventListener('resize', listener);
-  const observer = new MutationObserver(listener);
+  window.addEventListener('resize', changed);
+  viewport?.addEventListener('resize', changed);
+  const observer = new MutationObserver(changed);
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
   return () => {
-    window.removeEventListener('resize', listener);
-    viewport?.removeEventListener('resize', listener);
+    window.removeEventListener('resize', changed);
+    viewport?.removeEventListener('resize', changed);
     observer.disconnect();
   };
 }
 function paddingSnapshot() {
+  padding ??= measurePadding();
+  return padding;
+}
+function measurePadding() {
   const style = getComputedStyle(document.documentElement);
   const pixels = (name: string) => Number.parseFloat(style.getPropertyValue(name)) || 0;
   return [

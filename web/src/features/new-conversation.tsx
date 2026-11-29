@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useCan, useConnection, useResource, useRuntime } from '../connections/context';
 import type { Schema } from '../api/client';
 import type { ComposerOptions } from '../session/controller';
-import { useTextDraft } from '../session/drafts';
+import { useDraftConflict, useDraftText, useTextDraft } from '../session/drafts';
 import { DEFAULT_INPUT_HEIGHT, emptyComposerOptions } from '../session/composer-options';
 import { MessageComposer } from '../components/message-composer';
 import { Field, ErrorNotice } from '../components/common';
@@ -25,6 +25,8 @@ export function NewConversation() {
   const openSettings = useOpenSettings();
   const canWrite = useCan('sessions:w');
   const draft = useTextDraft(storage, connection?.id ?? '', 'new');
+  const text = useDraftText(draft);
+  const draftConflict = useDraftConflict(draft);
   // A path picked in Files is added to the message being written.
   useMentions(draft.setText);
   const options =
@@ -54,7 +56,7 @@ export function NewConversation() {
     });
   }
   async function send() {
-    const message = draft.text;
+    const message = text;
     const id = await creation.start(message, options);
     if (id) draft.accepted(message);
   }
@@ -108,7 +110,7 @@ export function NewConversation() {
                   </div>
                 </div>
               )}
-              {draft.conflict && (
+              {draftConflict && (
                 <div className="notice">
                   <div>
                     <p>This draft changed in another tab. Choose which version to keep.</p>
@@ -127,7 +129,7 @@ export function NewConversation() {
           </header>
           {!noProfile && (
             <MessageComposer
-              text={draft.text}
+              text={text}
               onTextChange={draft.setText}
               readOnly={!canWrite}
               pending={creation.busy}
@@ -172,7 +174,7 @@ export function NewConversation() {
                 disabled:
                   disabled ||
                   creation.uncertain ||
-                  (!draft.text.trim() && !options.images.length && !options.skill),
+                  (!text.trim() && !options.images.length && !options.skill),
                 busy: creation.busy,
                 run: () => void send(),
               }}

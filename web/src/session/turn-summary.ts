@@ -56,20 +56,24 @@ function sameDay(a: Date, b: Date) {
   return a.toDateString() === b.toDateString();
 }
 
-function clock(date: Date, seconds = false) {
-  return date.toLocaleTimeString([], {
-    hour: '2-digit',
-    minute: '2-digit',
-    ...(seconds ? { second: '2-digit' } : {}),
-  });
+// Made once: making a format is far slower than using one, and rows of sessions and turns each
+// write a time whenever they are drawn.
+const CLOCK = new Intl.DateTimeFormat([], { hour: '2-digit', minute: '2-digit' });
+const CLOCK_SECONDS = new Intl.DateTimeFormat([], {
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+});
+const DAY = new Intl.DateTimeFormat([], { month: 'short', day: 'numeric' });
+const DAY_YEAR = new Intl.DateTimeFormat([], { month: 'short', day: 'numeric', year: 'numeric' });
+
+/** The time of day of `date`, as `10:36`, or with `seconds` as `10:36:07`. */
+export function clock(date: Date, seconds = false) {
+  return (seconds ? CLOCK_SECONDS : CLOCK).format(date);
 }
 
 function day(date: Date, now: Date) {
-  return date.toLocaleDateString([], {
-    month: 'short',
-    day: 'numeric',
-    ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
-  });
+  return (date.getFullYear() === now.getFullYear() ? DAY : DAY_YEAR).format(date);
 }
 
 /** When `date` was, to the second, with its day unless it is today. */

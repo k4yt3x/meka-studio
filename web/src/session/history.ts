@@ -73,6 +73,17 @@ function shown(item: Item): ConversationMessage | undefined {
   return undefined;
 }
 
+/** The tool calls whose results `messages` hold. */
+export function answeredCalls(messages: readonly ConversationMessage[]) {
+  return new Set(
+    messages.flatMap((message) =>
+      message.content.flatMap((block) =>
+        block.type === 'tool_result' && block.tool_use_id ? [block.tool_use_id] : [],
+      ),
+    ),
+  );
+}
+
 /** Whether a message answers tool calls, which the message before it made. */
 function answersCalls(message: ConversationMessage | undefined) {
   return message?.role === 'user' && message.content.some((block) => block.type === 'tool_result');
@@ -140,18 +151,37 @@ export function extendHistory(
   position: number,
 ): SavedHistory {
   let { messages, taken } = saved;
+  let copied = false;
   for (const item of items) {
     if (item.position <= saved.position) continue;
     const ranges = takenBy(item);
     if (ranges) {
       taken = [...taken, ...ranges];
       messages = messages.filter((message) => !within(message.position, ranges));
+      copied = true;
     } else {
       const message = shown(item);
-      if (message) messages = [...messages, message];
+      if (!message) continue;
+      if (!copied) messages = [...messages];
+      copied = true;
+      messages.push(message);
     }
   }
   return { ...saved, messages, taken, position: Math.max(saved.position, reach(items, position)) };
+}
+
+/**
+ * The history with its latest `keep` messages alone, what came before left to be read again as
+ * earlier pages. It opens on a message rather than on results whose calls it leaves out, as a page
+ * read before what is held does.
+ */
+export function latestOf(saved: SavedHistory, keep: number): SavedHistory {
+  let start = saved.messages.length - keep;
+  if (start <= 0) return saved;
+  while (start < saved.messages.length - 1 && answersCalls(saved.messages[start])) start++;
+  const first = saved.messages[start]?.position;
+  if (first === undefined) return saved;
+  return { ...saved, messages: saved.messages.slice(start), earlier: true, before: first };
 }
 
 /** A turn a rewind or a branch can name. */
