@@ -61,6 +61,7 @@ import { SwitchField } from '../components/ui/switch';
 import { Empty, ErrorNotice, Field, FoldedText, Json, Loading } from '../components/common';
 import { Conversation } from './conversation';
 import { NewConversation } from './new-conversation';
+import { WorkingDirectoryField } from './working-directory-picker';
 import { newConversationFolder, newConversationPlace } from './use-new-conversation';
 import { SessionContext } from './session-context';
 import { SessionList } from './session-list';
@@ -1164,13 +1165,12 @@ function SessionActions({
         ) : (
           <form className="form-stack" onSubmit={(event) => void execute(event)}>
             {dialog === 'fork' && (
-              <Field label="Working directory override">
-                <input
-                  value={workingDirectory}
-                  placeholder="Inherit source directory"
-                  onChange={(event) => setWorkingDirectory(event.target.value)}
-                />
-              </Field>
+              <WorkingDirectoryField
+                value={workingDirectory}
+                start={session.working_directory ?? ''}
+                disabled={action.busy}
+                onChange={setWorkingDirectory}
+              />
             )}
             {dialog === 'rewind' && (
               <>

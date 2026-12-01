@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.48.0] - 2026-12-01
+
+### Added
+
+- The working directory picker browses folders: recent ones, those in the folder shown, and up.
+- Typing in the picker narrows its folders, or names a path from the folder shown, `~` or a root.
+
+### Changed
+
+- Session settings and Fork session choose the working directory with the same picker.
+- A folder name typed that is not there offers **New folder**, in place of **Make this folder**.
+
+### Fixed
+
+- A working directory typed from `~` is sent as the absolute path Meka requires.
+- On iPhone, the app no longer slides out of view while typing a message.
+
 ## [0.47.0] - 2026-11-29
 
 ### Added
@@ -894,7 +911,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Light and dark themes, narrow layouts, and collapsible, resizable session panels.
 - Hosting at the root or a subpath, with GitHub Pages deployment on version tags.
 
-[Unreleased]: https://github.com/k4yt3x/meka-studio/compare/0.47.0...HEAD
+[Unreleased]: https://github.com/k4yt3x/meka-studio/compare/0.48.0...HEAD
+[0.48.0]: https://github.com/k4yt3x/meka-studio/compare/0.47.0...0.48.0
 [0.47.0]: https://github.com/k4yt3x/meka-studio/compare/0.46.2...0.47.0
 [0.46.2]: https://github.com/k4yt3x/meka-studio/compare/0.46.1...0.46.2
 [0.46.1]: https://github.com/k4yt3x/meka-studio/compare/0.46.0...0.46.1

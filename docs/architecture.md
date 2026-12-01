@@ -31,7 +31,7 @@ Boolean settings use the shared `SwitchField` and `Switch` primitives in `web/sr
 
 Home Screen installation uses a web app manifest and an Apple touch icon. The PNGs are scaled from Meka's official artwork with space for the operating system's corner mask. The theme-color meta tag follows the selected theme; installation does not enable offline caching.
 
-The app frame and portaled overlays share safe-area bounds. A Visual Viewport listener adjusts available height when a mobile keyboard opens, and leaves pinch zoom alone. Touch layouts use at least 16px editable text to avoid Safari's automatic focus zoom. Installed iOS apps have separate storage from Safari.
+The app frame and portaled overlays share safe-area bounds. A Visual Viewport listener fits the fixed app frame, and the overlays placed from its top, to the visible area when a mobile keyboard opens: its height, and how far Safari slides it down the page. It leaves pinch zoom alone. Touch layouts use at least 16px editable text to avoid Safari's automatic focus zoom. Installed iOS apps have separate storage from Safari.
 
 ## The server
 

@@ -47,7 +47,10 @@ export function useOverlayPadding() {
   }, [snapshot]);
 }
 
-/** Fit the app to the area above a mobile keyboard without changing pinch zoom. */
+/**
+ * Fit the app to the area above a mobile keyboard, where Safari slides it down the page too,
+ * without changing pinch zoom.
+ */
 export function useVisualViewport() {
   useEffect(() => {
     const viewport = window.visualViewport;
@@ -55,19 +58,23 @@ export function useVisualViewport() {
     const style = document.documentElement.style;
     let frame = 0;
     const measure = () => {
-      if (viewport.scale === 1 && viewport.height > 0)
-        style.setProperty('--viewport-height', `${viewport.height}px`);
+      if (viewport.scale !== 1 || viewport.height <= 0) return;
+      style.setProperty('--viewport-height', `${viewport.height}px`);
+      style.setProperty('--viewport-top', `${viewport.offsetTop}px`);
     };
-    const resize = () => {
+    const changed = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(measure);
     };
     measure();
-    viewport.addEventListener('resize', resize);
+    viewport.addEventListener('resize', changed);
+    viewport.addEventListener('scroll', changed);
     return () => {
       cancelAnimationFrame(frame);
-      viewport.removeEventListener('resize', resize);
+      viewport.removeEventListener('resize', changed);
+      viewport.removeEventListener('scroll', changed);
       style.removeProperty('--viewport-height');
+      style.removeProperty('--viewport-top');
     };
   }, []);
 }

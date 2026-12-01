@@ -8,6 +8,7 @@ import type { ComposerOptions } from '../session/controller';
 import { ProjectField } from './project-select';
 import { providerGroups } from './providers-model';
 import { sessionPatch } from './session-patch';
+import { WorkingDirectoryField } from './working-directory-picker';
 
 export type TurnSettings = Pick<ComposerOptions, 'mode' | 'skill' | 'retention' | 'source'>;
 
@@ -177,17 +178,12 @@ function SessionForm({
             />
           </>
         )}
-        <Field
-          label="Working directory"
+        <WorkingDirectoryField
+          value={workingDirectory}
+          disabled={!canWrite || Boolean(activeTurn)}
           hint={activeTurn ? 'Directory is locked during a turn.' : undefined}
-        >
-          <input
-            value={workingDirectory}
-            disabled={!canWrite || activeTurn}
-            onChange={(event) => setWorkingDirectory(event.target.value)}
-            placeholder="Server default"
-          />
-        </Field>
+          onChange={setWorkingDirectory}
+        />
         <ProjectField
           value={project}
           disabled={!canWrite || Boolean(activeTurn)}
