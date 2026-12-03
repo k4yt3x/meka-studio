@@ -23,9 +23,9 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
-// Meka 0.84.0: src/tools/registry.rs::BUILTIN_TOOL_NAMES. An entry ending in `_` covers every tool
-// named with that prefix, and matches the sidebar's icon where the two overlap. MCP server tools
-// are named `mcp__{server}__{tool}`, so they share a prefix too.
+// Meka 0.97.0: crates/meka-tools/src/registry.rs::BUILTIN_TOOL_NAMES. An entry ending in `_`
+// covers every tool named with that prefix, and matches the sidebar's icon where the two overlap.
+// MCP server tools are named `mcp__{server}__{tool}`, so they share a prefix too.
 export const toolIcons: Readonly<Record<string, LucideIcon>> = {
   agent_: Bot,
   checklist_: ListChecks,

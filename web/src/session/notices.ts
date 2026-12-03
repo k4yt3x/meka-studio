@@ -66,7 +66,7 @@ export function sessionNotice(
       reason === 'server_shutdown'
         ? 'The turn stopped because the Meka server shut down.'
         : reason === 'abandoned'
-          ? 'The turn stopped because the request that started it ended and nobody was following it.'
+          ? 'The turn stopped because the client running it went away.'
           : reason === 'sse_lag'
             ? 'The turn stopped because its event-stream reader fell behind.'
             : `The turn was interrupted: ${reason}`;

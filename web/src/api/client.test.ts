@@ -289,6 +289,22 @@ describe('authenticated transport', () => {
       expect(fetcher).toHaveBeenCalledOnce();
     },
   );
+  it.each(['shutting-down', 'mcp-unavailable'])(
+    'takes Meka’s 503 %s as a refusal, not an uncertain mutation',
+    async (kind) => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        Response.json(
+          { type: `https://meka.bot/errors/${kind}`, title: 'Refused', status: 503 },
+          { status: 503 },
+        ),
+      );
+      await expect(
+        new ApiClient('https://example.org').mutate('POST', '/v1/sessions/s/turns', {
+          message: 'once',
+        }),
+      ).rejects.toBeInstanceOf(ApiError);
+    },
+  );
   it('reports local request errors before dispatch rather than claiming an uncertain mutation', async () => {
     const fetcher = vi.spyOn(globalThis, 'fetch');
     const client = new ApiClient('https://example.org');

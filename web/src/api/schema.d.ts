@@ -155,8 +155,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * `GET /v1/feed`: the server feed, the listing's change feed across every session this process
-     *     holds; see [`crate::host::http::feed::ServerFeed`] for what it carries.
+     * `GET /v1/feed`: the server feed, the listing's change feed across every session: each session's
+     *     record as it is created, changed and deleted, and the turns and prompts of root sessions.
      */
     get: operations['server_feed'];
     put?: never;
@@ -218,7 +218,7 @@ export interface paths {
     };
     /**
      * `GET /v1/info`: server identity and the permission surface. Authenticated; admits any token
-     *     holding at least one read scope (see [`crate::host::http::scope::ANY_READ_SCOPES`]). Tokens with
+     *     holding at least one read scope (see [`crate::scope::ANY_READ_SCOPES`]). Tokens with
      *     only write scopes get 403. The broad-read fallback is intentional: a token configured for
      *     `sessions:r` to surface session listings can also see the server's own identity without
      *     operators having to grant it anything else.
@@ -600,15 +600,15 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * GET /v1/sessions: paginated list. Returns persisted sessions from the DB (not just
-     *     in-memory entries) so audit consumers can see everything regardless of GC state.
+     * GET /v1/sessions: paginated list. Returns every session the store holds, loaded or not, so
+     *     audit consumers can see everything whether or not a session was used lately.
      */
     get: operations['list_sessions'];
     put?: never;
     /**
      * POST /v1/sessions: create a session.
-     * @description Requires scope `sessions:w`. The created session's runtime (Agent, ToolRegistry,
-     *     HttpFrontend) is constructed eagerly so subsequent `POST /turns` doesn't pay the build cost.
+     * @description Requires scope `sessions:w`. The session is open by the time it is answered, so its first
+     *     `POST /turns` does not wait for it to open.
      */
     post: operations['create_session'];
     delete?: never;
@@ -645,16 +645,20 @@ export interface paths {
     get: operations['get_session'];
     put?: never;
     post?: never;
-    /** DELETE /v1/sessions/{id}: drop the in-memory entry and (optionally) the DB row. */
+    /**
+     * DELETE /v1/sessions/{id}: delete a session and its sub-agents, answered once their work has
+     *     stopped.
+     */
     delete: operations['delete_session'];
     options?: never;
     head?: never;
     /**
-     * PATCH /v1/sessions/{id}: update mutable session knobs (permission, approvals, cwd, profile) on
-     *     a live session without re-creating it. Returns the updated metadata.
-     * @description Permission and cwd are hoisted on [`SessionEntry`] outside the runtime mutex precisely so the
-     *     PATCH handler can apply them without contending with a long-running turn; the change is
-     *     visible to the next agent operation that reads the cells.
+     * PATCH /v1/sessions/{id}: update mutable session knobs (permission, approvals, cwd, profile)
+     *     without re-creating the session. Returns the updated metadata.
+     * @description A change of permission, approvals or working directory is written and then opens a session that
+     *     is not loaded; one that can no longer be opened keeps the change and stays as it was, and its
+     *     next turn answers why. A title, a pin, a profile or a project is written to the session's
+     *     record alone.
      */
     patch: operations['patch_session'];
     trace?: never;
@@ -691,9 +695,10 @@ export interface paths {
     put?: never;
     /**
      * `POST /v1/sessions/{id}/cancel`: interrupt the in-flight turn (if any) by firing the
-     *     session's cancellation token. Always returns 204 even if no turn is in flight (the
-     *     operation is idempotent and absence is observationally indistinguishable from a turn that
-     *     finished microseconds before the cancel arrived).
+     *     session's cancellation token. Returns 204 whether or not a turn is in flight (the operation
+     *     is idempotent and absence is observationally indistinguishable from a turn that finished
+     *     microseconds before the cancel arrived); a body naming a turn while another one is in flight
+     *     is a 409, since the turn it aimed at has ended and the one running is somebody else's.
      */
     post: operations['cancel_turn'];
     delete?: never;
@@ -816,9 +821,9 @@ export interface paths {
     /**
      * POST /v1/sessions/{id}/fork: copy a session's conversation into a new one.
      * @description Requires scope `sessions:w`. The copy starts with the source's full conversation and is
-     *     immediately usable; the source is left untouched and is not required to be in memory, so an
-     *     evicted session forks just as well as a live one. A source with a turn in flight is refused,
-     *     like every other write to it: the copy would end on a prompt nothing answered.
+     *     immediately usable; the source is left untouched and need not be loaded, so a session left idle
+     *     forks just as well as one in use. A source with a turn in flight is refused, like every other
+     *     write to it: the copy would end on a prompt nothing answered.
      */
     post: operations['fork_session'];
     delete?: never;
@@ -917,8 +922,8 @@ export interface paths {
     };
     /**
      * `GET /v1/sessions/{id}/tools`: what this session's agent can call.
-     * @description Per-session rather than server-global because the catalog includes MCP tools and reflects that
-     *     registry's deferred / loaded state, neither of which is a process-wide fact.
+     * @description Per-session rather than server-global because the catalog includes the session's MCP tools and
+     *     which of its tools are deferred or loaded, neither of which is the same for every session.
      */
     get: operations['list_tools'];
     put?: never;
@@ -1096,9 +1101,8 @@ export interface components {
        */
       expires_in_seconds: number;
       /**
-       * @description Every argument the tool was called with, plus `background` when the call would detach. The
-       *     prompt has to show what is being written, not only where; see
-       *     [`PermissionRequest::input`].
+       * @description Every argument the tool was called with, plus `background` when the call would detach: a
+       *     prompt has to show what is being written, not only where.
        */
       input: unknown;
       /** @description Names the parked request on `POST /v1/sessions/{id}/responses/{request_id}`. */
@@ -1114,19 +1118,18 @@ export interface components {
     /**
      * @description One background task as every JSON surface reports it: the task routes, and the `_meta` of the
      *     ACP card that says the task reported. `status` is the spelling of
-     *     [`crate::store::background::TaskStatus`].
+     *     [`meka_base::task::TaskStatus`].
      */
     BackgroundTaskView: {
       /**
        * @description When subscribers were told, which is when `task.finished` fired for this task. Absent when
        *     nobody has been told yet.
        *
-       *     A row migrated from before the split carries its `delivered_at` here, which records that
-       *     the outcome was reported rather than that any endpoint received it: the store cannot
-       *     know whether one was subscribed at the time.
+       *     It records that the outcome was reported rather than that any endpoint received it: the
+       *     store cannot know whether one was subscribed at the time.
        *
-       *     Separate from `delivered_at` because the two answer different questions and stopped
-       *     happening together: announcing needs nothing from a live session, while telling the agent
+       *     Separate from `delivered_at` because the two answer different questions and do not
+       *     happen together: announcing needs nothing from a live session, while telling the agent
        *     needs a turn. A client polling this after a `task.finished` can otherwise not tell
        *     "announced, waiting for a turn" from "never announced at all".
        */
@@ -1267,8 +1270,8 @@ export interface components {
     /**
      * @description One compaction as every JSON surface reports it: the `context.compacted` event, the
      *     `compaction` marker on a summary message, and the one-shot report. `trigger` and `source` are
-     *     the spellings of [`crate::conversation::CompactionTrigger`] and
-     *     [`crate::conversation::CompactionSource`].
+     *     the spellings of [`meka_base::conversation::CompactionTrigger`] and
+     *     [`meka_base::conversation::CompactionSource`].
      */
     CompactionView: {
       /**
@@ -1283,7 +1286,7 @@ export interface components {
       memories_written: string[];
       /**
        * @description For a compaction a person asked for, whether they asked for the recent turns to be kept;
-       *     absent for one nobody asked for, and for a person's recorded before Meka kept the answer.
+       *     absent for one nobody asked for, and for one whose record holds no answer.
        */
       person_keeps_recent?: boolean | null;
       /**
@@ -1476,7 +1479,7 @@ export interface components {
       /**
        * Format: uuid
        * @description The turn that said the entry it shows; omitted on a summary, on one said between turns,
-       *     and on one said before turns were recorded.
+       *     and on one whose row names no turn.
        */
       turn_id?: string | null;
     };
@@ -1578,8 +1581,8 @@ export interface components {
        *     `{"at": "<json pointer>", "is": "not_empty" | "empty" | "changed"}`.
        *
        *     Untyped here because one parser answers for this field on every door
-       *     ([`crate::schedule::GatePredicate::parse_request`]); a second, derived shape would drift
-       *     from the tool schema and give different errors for the same mistake.
+       *     ([`meka_base::schedule::GatePredicate::parse_request`]); a second, derived shape would
+       *     drift from the tool schema and give different errors for the same mistake.
        */
       when?: unknown;
     };
@@ -1731,7 +1734,7 @@ export interface components {
        * Format: uuid
        * @description The turn that said the entry, as `GET /v1/sessions/{id}/turns` lists it: the one that wrote
        *     it, or for a copy a compaction kept standing alone, the one that said the message it
-       *     copies; omitted on one said between turns or before turns were recorded.
+       *     copies; omitted on one said between turns or whose row names no turn.
        */
       turn_id?: string | null;
     };
@@ -2093,7 +2096,7 @@ export interface components {
        * @description Raw tool names (server-advertised, not the `mcp__<server>__<tool>` namespaced form) that
        *     should ship eager-loaded instead of deferred. Saves a `tool_load` round-trip and keeps the
        *     schema in the cacheable tools-array prefix. Names that don't match an advertised tool
-       *     surface as a `warn!` via [`crate::mcp::warn_on_stale_tool_config`].
+       *     surface as a `warn!` via `meka_mcp::warn_on_stale_tool_config`.
        */
       eager_load_tools?: string[] | null;
       env?: {
@@ -2150,10 +2153,10 @@ export interface components {
        *
        *     A refused hint deliberately skips `[mcp].default_permission` on the way. That is a global
        *     convenience and this is a per-server audit decision, so the per-server one wins, the same
-       *     direction the two overrides above already run. Falling through to it meant that with
-       *     `default_permission = "read"` the knob changed nothing at all: the tool landed back on
-       *     `Read` and dispatched unapproved at `--permission read`, which is precisely the outcome
-       *     setting it to `false` was meant to prevent.
+       *     direction the two overrides above already run. Falling through to it would mean that with
+       *     `default_permission = "read"` the knob changes nothing at all: the tool lands back on
+       *     `Read` and dispatches unapproved at `--permission read`, which is precisely the outcome
+       *     setting it to `false` is meant to prevent.
        *
        *     Defaulting to true keeps existing configurations working and keeps the `read` level useful
        *     with well-behaved servers; the trade is that the `read` level's filesystem guarantee covers
@@ -2433,7 +2436,8 @@ export interface components {
       model?: string | null;
       /**
        * @description The name the profile moves to, taking every session recorded on it along. Sent on its
-       *     own: a rename moves rows in the store, and is not combined with a change to the file.
+       *     own: a rename moves rows in the store, and is not combined with a change to the file. A
+       *     blank one is a rename the door refuses, as an account's is, never a rename left out.
        */
       name?: string | null;
       /** @description The request fields sent as written, replaced whole; `null` removes them all. */
@@ -2462,10 +2466,9 @@ export interface components {
        * @description Profile to move the session onto. Must name a profile in `config.toml`. Absent → keep
        *     current.
        *
-       *     Switching mid-conversation is allowed and is the client's call. Thinking blocks are tagged
-       *     with the profile that produced them and are not replayed to a different one, so the
-       *     reasoning recorded so far stops being visible to the model from the next turn onward. A
-       *     profile with `vision = false` refuses the next turn while the session holds an image.
+       *     Switching mid-conversation is allowed and is the client's call: from the next turn each
+       *     request carries what the conversation holds that its protocol has a place for. A profile
+       *     with `vision = false` refuses the next turn while the session holds an image.
        */
       profile?: string | null;
       /**
@@ -2761,9 +2764,7 @@ export interface components {
      *     case (server handles everything locally; SSE clients get assistant text + tool calls but not
      *     thinking deltas). See the HTTP API docs § "Capabilities".
      *
-     *     `Serialize` / `Deserialize` are derived so the value can be persisted on the session row and
-     *     re-hydrated by `reattach::ensure_session_loaded` when a GC-evicted session is reconstructed.
-     *     `ToSchema` is derived so the field can ride on `SessionResponse` in the OpenAPI spec.
+     *     Stored with the session, so a session opened again keeps what its client declared.
      */
     SessionCapabilities: {
       /**
@@ -2787,7 +2788,7 @@ export interface components {
       supports_elicitation: boolean;
       /**
        * @description When `false`, a mid-turn permission request is denied immediately with a notice instead of
-       *     parking on the SSE channel for [`APPROVAL_TIMEOUT`].
+       *     waiting on the feed for an answer for up to 30 minutes.
        *
        *     Streaming mode otherwise assumes the consumer can answer a prompt, which is wrong for a
        *     service-to-service client: it wants streaming for liveness on a long turn and has no
@@ -2797,8 +2798,8 @@ export interface components {
        *     plus an explanatory notice), which is the same outcome without the stall and legible in
        *     the response rather than only in the timing.
        *
-       *     Defaults to `true`, so a client that declares nothing and an imported `capabilities_json`
-       *     that omits the flag both park rather than refuse without asking.
+       *     Defaults to `true`, so a client that declares nothing parks rather than refuses without
+       *     asking.
        * @default true
        */
       supports_permission_prompts: boolean;
@@ -2816,8 +2817,8 @@ export interface components {
      */
     SessionResponse: components['schemas']['SessionView'] & {
       /**
-       * @description Per-session capability flags declared at create time (or re-attach), echoed back so clients
-       *     can confirm the settings their session actually ended up with.
+       * @description Per-session capability flags declared at create time, echoed back so clients can confirm
+       *     the settings their session actually ended up with.
        */
       capabilities: components['schemas']['SessionCapabilities'];
       /**
@@ -2836,11 +2837,10 @@ export interface components {
       /**
        * Format: int64
        * @description Requests parked on this session, approvals and elicitations, waiting for a person's answer
-       *     at `POST /v1/sessions/{id}/responses/{request_id}`. Reported
-       *     for a session this process holds, on the listing too, since the count is a fact of the
-       *     resident frontend and costs no query; it is what lets a session list say "waiting on a
-       *     person" without a feed per row. The prompts themselves are on the feed, which replays
-       *     every one still parked.
+       *     at `POST /v1/sessions/{id}/responses/{request_id}`. Reported for a session loaded here, on
+       *     the listing too, since the count costs no query; it is what lets a session list say
+       *     "waiting on a person" without a feed per row. The prompts themselves are on the feed, which
+       *     hands every one still parked to a reader that joins.
        */
       requests_pending?: number | null;
       /**
@@ -2848,15 +2848,13 @@ export interface components {
        *
        *     Exists so a client whose SSE stream dropped mid-turn can tell "my turn is still running"
        *     from "my turn died" without submitting a speculative turn and reading the 409. A dropped
-       *     request does not cancel the turn at once: the spawned task keeps the runtime lock and
-       *     dropping the `JoinHandle` detaches rather than aborts, so a held turn runs until its next
-       *     round boundary after the grace, and a detached one to its end; resubmitting would
+       *     request does not stop the turn at once: a held turn runs on until nobody has watched it
+       *     for `[serve] stream_reattach_grace`, and a detached one to its end; resubmitting would
        *     duplicate a reply the user is about to receive anyway.
        *
-       *     `false` for a GC-evicted session, since eviction requires an idle session, and `true` for
-       *     a sub-agent this process is running under its parent, which is never resident itself. A
-       *     session another process runs (a screen open on it) reads as idle: only its file lock knows,
-       *     and a read may not probe it.
+       *     `false` for a session that is not loaded, since one is let go only while idle, and `true`
+       *     for a sub-agent at work under its parent here. A session another process runs (a screen
+       *     open on it) reads as idle: this server does not ask that process.
        */
       turn_in_flight: boolean;
     };
@@ -3101,9 +3099,8 @@ export interface components {
        */
       detach?: boolean;
       /**
-       * @description Image attachments for this turn. A sibling of `message` rather than a member of
-       *     [`TurnOptions`] because these are user content, not a per-turn knob. Requires the session's
-       *     profile to have vision enabled; see [`resolve_turn_images`].
+       * @description Image attachments for this turn, beside `message` rather than among `options` because they
+       *     are content, not a per-turn setting. Requires the session's profile to have vision enabled.
        */
       images?: components['schemas']['ImageInput'][];
       message: string;
@@ -3155,8 +3152,8 @@ export interface components {
       /** @description Why the text is not arguments, in the words the call was refused with. */
       error: string;
       /**
-       * @description The text as the model sent it; absent on a call recorded before the text was kept, or
-       *     that carried no arguments.
+       * @description The text as the model sent it; absent on a call whose row does not keep it, or that
+       *     carried no arguments.
        */
       text?: string | null;
     };
@@ -3219,8 +3216,8 @@ export interface components {
     };
     WriteSkillRequest: {
       /**
-       * @description Attribution. Recorded on creation only; an existing skill keeps whatever author it already
-       *     had, so editing a hand-written skill never reassigns it.
+       * @description Attribution. Recorded only on a skill that claims none; a skill keeps whatever author it
+       *     already has, so editing a hand-written skill never reassigns it.
        */
       author?: string | null;
       /**
@@ -3364,6 +3361,15 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
     };
   };
   get_account: {
@@ -3489,6 +3495,15 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
     };
   };
   rename_account: {
@@ -3572,6 +3587,15 @@ export interface operations {
       };
       /** @description Internal server error */
       500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
         headers: {
           [name: string]: unknown;
         };
@@ -3952,6 +3976,15 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
     };
   };
   server_feed: {
@@ -4247,6 +4280,15 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
     };
   };
   mcp: {
@@ -4356,6 +4398,15 @@ export interface operations {
       };
       /** @description Internal server error */
       500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
         headers: {
           [name: string]: unknown;
         };
@@ -4488,6 +4539,15 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
     };
   };
   patch_mcp_server: {
@@ -4562,6 +4622,15 @@ export interface operations {
       };
       /** @description Internal server error */
       500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
         headers: {
           [name: string]: unknown;
         };
@@ -4905,6 +4974,15 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
     };
   };
   mcp_reconnect: {
@@ -4975,6 +5053,15 @@ export interface operations {
       };
       /** @description Re-establishing a connected server's transport did not finish in time */
       502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
         headers: {
           [name: string]: unknown;
         };
@@ -5448,6 +5535,15 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
     };
   };
   get_profile: {
@@ -5573,6 +5669,15 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
     };
   };
   patch_profile: {
@@ -5647,6 +5752,15 @@ export interface operations {
       };
       /** @description Internal server error */
       500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
         headers: {
           [name: string]: unknown;
         };
@@ -5770,6 +5884,15 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
     };
   };
   delete_project: {
@@ -5829,6 +5952,15 @@ export interface operations {
       };
       /** @description Internal server error */
       500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
         headers: {
           [name: string]: unknown;
         };
@@ -5910,6 +6042,15 @@ export interface operations {
       };
       /** @description Internal server error */
       500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
         headers: {
           [name: string]: unknown;
         };
@@ -6057,6 +6198,15 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
     };
   };
   cancel: {
@@ -6107,6 +6257,15 @@ export interface operations {
       };
       /** @description Internal server error */
       500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
         headers: {
           [name: string]: unknown;
         };
@@ -6284,6 +6443,15 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
     };
   };
   import: {
@@ -6347,6 +6515,15 @@ export interface operations {
       };
       /** @description Internal server error */
       500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
         headers: {
           [name: string]: unknown;
         };
@@ -6452,7 +6629,7 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
-      /** @description A turn is in flight; cancel first (`/errors/turn-in-flight`). Or another Meka process holds the session (`/errors/session-locked`) */
+      /** @description A turn is in flight; cancel first. Or the session is a sub-agent at work; wait for it to finish (`/errors/turn-in-flight`). Or another Meka process holds the session (`/errors/session-locked`) */
       409: {
         headers: {
           [name: string]: unknown;
@@ -6463,6 +6640,15 @@ export interface operations {
       };
       /** @description Internal server error */
       500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
         headers: {
           [name: string]: unknown;
         };
@@ -6542,7 +6728,7 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
-      /** @description Invalid body, or the id names a sub-agent's conversation, whose permission, cwd and profile come from the terms its parent spawned it with (`/errors/session-not-drivable`) */
+      /** @description Invalid body, or the id names a sub-agent's conversation and the body names more than its `title` and `pinned`: its other settings come from the terms its parent spawned it with (`/errors/session-not-drivable`) */
       422: {
         headers: {
           [name: string]: unknown;
@@ -6553,6 +6739,15 @@ export interface operations {
       };
       /** @description Internal server error */
       500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
         headers: {
           [name: string]: unknown;
         };
@@ -6683,6 +6878,15 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
     };
   };
   compact: {
@@ -6764,6 +6968,15 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
+      /** @description The server already runs `[serve] max_concurrent_turns` turns (`/errors/concurrency-limit`); the `Retry-After` header says when to try again */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
       /** @description Internal server error */
       500: {
         headers: {
@@ -6782,7 +6995,7 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
-      /** @description An MCP server the checkpoint turn needed was unavailable (`/errors/mcp-unavailable`) */
+      /** @description An MCP server the checkpoint turn needed was unavailable (`/errors/mcp-unavailable`), or the server is shutting down (`/errors/shutting-down`) */
       503: {
         headers: {
           [name: string]: unknown;
@@ -6959,8 +7172,26 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
+      /** @description The session is busy, or is a sub-agent at work (`/errors/turn-in-flight`), or another Meka process holds it (`/errors/session-locked`): an archive is made of a session at rest */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
       /** @description Internal server error */
       500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
         headers: {
           [name: string]: unknown;
         };
@@ -7059,6 +7290,15 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
     };
   };
   fork_session: {
@@ -7080,7 +7320,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Forked session */
+      /** @description Forked session; a sub-agent's copy is a sub-agent of the same parent */
       201: {
         headers: {
           [name: string]: unknown;
@@ -7116,7 +7356,7 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
-      /** @description A turn is in flight on the source; cancel first (`/errors/turn-in-flight`). Or another Meka process holds the source (`/errors/session-locked`) */
+      /** @description A turn is in flight on the source; cancel first. Or the source is a sub-agent at work; wait for it to finish (`/errors/turn-in-flight`). Or another Meka process holds the source (`/errors/session-locked`) */
       409: {
         headers: {
           [name: string]: unknown;
@@ -7143,7 +7383,7 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
-      /** @description Invalid body, `turn_id` names no turn the source's context holds, or the source is a sub-agent's conversation, whose copy is another sub-agent and so has no live session to hand back (`/errors/session-not-drivable`) */
+      /** @description Invalid body, or `turn_id` names no turn the source's context holds */
       422: {
         headers: {
           [name: string]: unknown;
@@ -7154,6 +7394,15 @@ export interface operations {
       };
       /** @description Internal server error */
       500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
         headers: {
           [name: string]: unknown;
         };
@@ -7379,6 +7628,15 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
     };
   };
   withdraw: {
@@ -7440,6 +7698,15 @@ export interface operations {
       };
       /** @description Internal server error */
       500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
         headers: {
           [name: string]: unknown;
         };
@@ -7528,6 +7795,15 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
     };
   };
   rewind: {
@@ -7585,7 +7861,7 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
-      /** @description A turn is in flight; cancel first (`/errors/turn-in-flight`). Or another Meka process holds the session, as a running sub-agent's parent does (`/errors/session-locked`) */
+      /** @description A turn is in flight; cancel first. Or the session is a sub-agent at work; wait for it to finish (`/errors/turn-in-flight`). Or another Meka process holds the session (`/errors/session-locked`) */
       409: {
         headers: {
           [name: string]: unknown;
@@ -7623,6 +7899,15 @@ export interface operations {
       };
       /** @description Internal server error */
       500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
         headers: {
           [name: string]: unknown;
         };
@@ -7753,7 +8038,7 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
-      /** @description Session not found */
+      /** @description Session not found (`/errors/session-not-found`), or `before` names no turn of it (`/errors/not-found`) */
       404: {
         headers: {
           [name: string]: unknown;
@@ -7891,7 +8176,7 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
-      /** @description An MCP server marked `required` was not connected, so the turn never reached the provider */
+      /** @description An MCP server marked `required` was not connected, so the turn never started, with `stream: true` as without it (`/errors/mcp-unavailable`); or the server is shutting down (`/errors/shutting-down`) */
       503: {
         headers: {
           [name: string]: unknown;
@@ -8114,15 +8399,6 @@ export interface operations {
       };
       /** @description Insufficient scope */
       403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ProblemDetail'];
-        };
-      };
-      /** @description The skill store is disabled */
-      404: {
         headers: {
           [name: string]: unknown;
         };
@@ -8358,6 +8634,15 @@ export interface operations {
       };
       /** @description Internal server error */
       500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProblemDetail'];
+        };
+      };
+      /** @description The server is shutting down (`/errors/shutting-down`) */
+      503: {
         headers: {
           [name: string]: unknown;
         };

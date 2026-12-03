@@ -633,6 +633,22 @@ it('lets a running sub-agent’s feed go once nothing shows it or watches it', a
   expect(f.state().running).toBe(true);
 });
 
+it('renames and pins a sub-agent, and leaves its other settings to its parent', async () => {
+  const f = await fixture(true, undefined, { parent_id: 'parent' });
+  const mutate = vi
+    .spyOn(f.api, 'mutate')
+    .mockImplementation(async () => structuredClone(f.session));
+  await f.controller.patchSettings('s', { title: 'Reviewer', pinned: true });
+  expect(mutate).toHaveBeenCalledExactlyOnceWith('PATCH', '/v1/sessions/s', {
+    title: 'Reviewer',
+    pinned: true,
+  });
+  await expect(
+    f.controller.patchSettings('s', { title: 'Reviewer', permission: 'read' }),
+  ).rejects.toThrow('controlled by their parent');
+  expect(mutate).toHaveBeenCalledOnce();
+});
+
 it('opens an idle sub-agent’s feed when a follow-up runs it, until the run is gone', async () => {
   const f = await fixture(true, undefined, { parent_id: 'parent' });
   expect(f.state().feed).toBe('unavailable');

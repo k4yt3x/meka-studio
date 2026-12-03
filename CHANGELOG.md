@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.49.0] - 2026-12-03
+
+### Added
+
+- Sub-agent sessions can be renamed and pinned.
+
+### Changed
+
+- **Breaking:** Meka Studio requires Meka 0.97.0 or newer.
+- **Export archive** is unavailable while a turn runs, as Meka exports only a session at rest.
+- A turn stopped because its client went away says so, whichever client was running it.
+
+### Fixed
+
+- A notice in a reply lines its icon up with its text at every conversation font size.
+- A message refused while Meka shuts down, or while a required MCP server is down, says why.
+- **Fork session** on a sub-agent makes a copy under the same parent, where it failed.
+- With Meka 0.97.0, a session no longer keeps showing a turn as running after it ends.
+
 ## [0.48.0] - 2026-12-01
 
 ### Added
@@ -911,7 +930,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Light and dark themes, narrow layouts, and collapsible, resizable session panels.
 - Hosting at the root or a subpath, with GitHub Pages deployment on version tags.
 
-[Unreleased]: https://github.com/k4yt3x/meka-studio/compare/0.48.0...HEAD
+[Unreleased]: https://github.com/k4yt3x/meka-studio/compare/0.49.0...HEAD
+[0.49.0]: https://github.com/k4yt3x/meka-studio/compare/0.48.0...0.49.0
 [0.48.0]: https://github.com/k4yt3x/meka-studio/compare/0.47.0...0.48.0
 [0.47.0]: https://github.com/k4yt3x/meka-studio/compare/0.46.2...0.47.0
 [0.46.2]: https://github.com/k4yt3x/meka-studio/compare/0.46.1...0.46.2

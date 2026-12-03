@@ -131,7 +131,6 @@ export function SessionListItem({
   ]
     .filter(Boolean)
     .join('\n');
-  const editable = canWrite && !session.parent_id;
   useLayoutEffect(() => {
     if (pinFocus === undefined || pinAction.busy || Boolean(session.pinned_at) !== pinFocus) return;
     // Keep keyboard focus on the toggle when pin ordering moves this row in the DOM.
@@ -234,7 +233,7 @@ export function SessionListItem({
         {/* A right click, or a long press on a touch screen, opens the row's menu. */}
         <ContextMenu.Trigger asChild disabled={!canWrite}>
           <div
-            className={`session-item ${selected ? 'selected' : ''} ${editable ? 'session-item-editable' : ''}`}
+            className={`session-item ${selected ? 'selected' : ''} ${canWrite ? 'session-item-editable' : ''}`}
             data-busy={busy || undefined}
             onPointerDown={(event) => {
               pressing.current = event.pointerType !== 'mouse';
@@ -320,7 +319,7 @@ export function SessionListItem({
               role="group"
               aria-label={`Actions for session: ${title}`}
             >
-              {editable && (
+              {canWrite && (
                 <>
                   <Button
                     ref={renameTrigger}

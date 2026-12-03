@@ -4,7 +4,7 @@
     "title": "Meka HTTP API",
     "description": "Service-to-service API for driving Meka agent turns programmatically. Mirrors the wire format described in the HTTP API docs. A field that has no value is omitted from every response and event, never sent as `null`.",
     "license": { "name": "AGPL-3.0-or-later" },
-    "version": "0.96.0"
+    "version": "0.97.0"
   },
   "paths": {
     "/v1/accounts": {
@@ -86,6 +86,12 @@
           },
           "500": {
             "description": "Internal server error",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
@@ -186,6 +192,12 @@
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
           }
         },
         "security": [{ "bearerAuth": ["config:w"] }]
@@ -255,6 +267,12 @@
           },
           "500": {
             "description": "Internal server error",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
@@ -561,6 +579,12 @@
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
           }
         },
         "security": [{ "bearerAuth": ["config:w"] }]
@@ -569,7 +593,7 @@
     "/v1/feed": {
       "get": {
         "tags": ["sessions"],
-        "summary": "`GET /v1/feed`: the server feed, the listing's change feed across every session this process\nholds; see [`crate::host::http::feed::ServerFeed`] for what it carries.",
+        "summary": "`GET /v1/feed`: the server feed, the listing's change feed across every session: each session's\nrecord as it is created, changed and deleted, and the turns and prompts of root sessions.",
         "operationId": "server_feed",
         "parameters": [
           {
@@ -665,7 +689,7 @@
     "/v1/info": {
       "get": {
         "tags": ["discovery"],
-        "summary": "`GET /v1/info`: server identity and the permission surface. Authenticated; admits any token\nholding at least one read scope (see [`crate::host::http::scope::ANY_READ_SCOPES`]). Tokens with\nonly write scopes get 403. The broad-read fallback is intentional: a token configured for\n`sessions:r` to surface session listings can also see the server's own identity without\noperators having to grant it anything else.",
+        "summary": "`GET /v1/info`: server identity and the permission surface. Authenticated; admits any token\nholding at least one read scope (see [`crate::scope::ANY_READ_SCOPES`]). Tokens with\nonly write scopes get 403. The broad-read fallback is intentional: a token configured for\n`sessions:r` to surface session listings can also see the server's own identity without\noperators having to grant it anything else.",
         "description": "For which profiles exist and which one a session gets by default, see `GET /v1/profiles`.",
         "operationId": "info",
         "responses": {
@@ -796,6 +820,12 @@
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
           }
         },
         "security": [{ "bearerAuth": ["config:w"] }]
@@ -887,6 +917,12 @@
           },
           "500": {
             "description": "Internal server error",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
@@ -987,6 +1023,12 @@
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
           }
         },
         "security": [{ "bearerAuth": ["config:w"] }]
@@ -1051,6 +1093,12 @@
           },
           "500": {
             "description": "Internal server error",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
@@ -1333,6 +1381,12 @@
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
           }
         },
         "security": [{ "bearerAuth": ["config:w"] }]
@@ -1394,6 +1448,12 @@
           },
           "502": {
             "description": "Re-establishing a connected server's transport did not finish in time",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
@@ -1800,6 +1860,12 @@
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
           }
         },
         "security": [{ "bearerAuth": ["config:w"] }]
@@ -1897,6 +1963,12 @@
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
           }
         },
         "security": [{ "bearerAuth": ["config:w"] }]
@@ -1959,6 +2031,12 @@
           },
           "500": {
             "description": "Internal server error",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
@@ -2054,6 +2132,12 @@
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
           }
         },
         "security": [{ "bearerAuth": ["memory:w"] }]
@@ -2101,6 +2185,12 @@
           },
           "500": {
             "description": "Internal server error",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
@@ -2166,6 +2256,12 @@
           },
           "500": {
             "description": "Internal server error",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
@@ -2275,6 +2371,12 @@
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
           }
         },
         "security": [{ "bearerAuth": ["schedule:w"] }]
@@ -2320,6 +2422,12 @@
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
           }
         },
         "security": [{ "bearerAuth": ["schedule:w"] }]
@@ -2328,7 +2436,7 @@
     "/v1/sessions": {
       "get": {
         "tags": ["sessions"],
-        "summary": "GET /v1/sessions: paginated list. Returns persisted sessions from the DB (not just\nin-memory entries) so audit consumers can see everything regardless of GC state.",
+        "summary": "GET /v1/sessions: paginated list. Returns every session the store holds, loaded or not, so\naudit consumers can see everything whether or not a session was used lately.",
         "operationId": "list_sessions",
         "parameters": [
           {
@@ -2440,7 +2548,7 @@
       "post": {
         "tags": ["sessions"],
         "summary": "POST /v1/sessions: create a session.",
-        "description": "Requires scope `sessions:w`. The created session's runtime (Agent, ToolRegistry,\nHttpFrontend) is constructed eagerly so subsequent `POST /turns` doesn't pay the build cost.",
+        "description": "Requires scope `sessions:w`. The session is open by the time it is answered, so its first\n`POST /turns` does not wait for it to open.",
         "operationId": "create_session",
         "requestBody": {
           "content": {
@@ -2483,6 +2591,12 @@
           },
           "500": {
             "description": "Internal server error",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
@@ -2534,6 +2648,12 @@
           },
           "500": {
             "description": "Internal server error",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
@@ -2592,7 +2712,7 @@
       },
       "delete": {
         "tags": ["sessions"],
-        "summary": "DELETE /v1/sessions/{id}: drop the in-memory entry and (optionally) the DB row.",
+        "summary": "DELETE /v1/sessions/{id}: delete a session and its sub-agents, answered once their work has\nstopped.",
         "operationId": "delete_session",
         "parameters": [
           {
@@ -2618,7 +2738,7 @@
             }
           },
           "409": {
-            "description": "A turn is in flight; cancel first (`/errors/turn-in-flight`). Or another Meka process holds the session (`/errors/session-locked`)",
+            "description": "A turn is in flight; cancel first. Or the session is a sub-agent at work; wait for it to finish (`/errors/turn-in-flight`). Or another Meka process holds the session (`/errors/session-locked`)",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
@@ -2628,14 +2748,20 @@
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
           }
         },
         "security": [{ "bearerAuth": ["sessions:w"] }]
       },
       "patch": {
         "tags": ["sessions"],
-        "summary": "PATCH /v1/sessions/{id}: update mutable session knobs (permission, approvals, cwd, profile) on\na live session without re-creating it. Returns the updated metadata.",
-        "description": "Permission and cwd are hoisted on [`SessionEntry`] outside the runtime mutex precisely so the\nPATCH handler can apply them without contending with a long-running turn; the change is\nvisible to the next agent operation that reads the cells.",
+        "summary": "PATCH /v1/sessions/{id}: update mutable session knobs (permission, approvals, cwd, profile)\nwithout re-creating the session. Returns the updated metadata.",
+        "description": "A change of permission, approvals or working directory is written and then opens a session that\nis not loaded; one that can no longer be opened keeps the change and stays as it was, and its\nnext turn answers why. A title, a pin, a profile or a project is written to the session's\nrecord alone.",
         "operationId": "patch_session",
         "parameters": [
           {
@@ -2690,13 +2816,19 @@
             }
           },
           "422": {
-            "description": "Invalid body, or the id names a sub-agent's conversation, whose permission, cwd and profile come from the terms its parent spawned it with (`/errors/session-not-drivable`)",
+            "description": "Invalid body, or the id names a sub-agent's conversation and the body names more than its `title` and `pinned`: its other settings come from the terms its parent spawned it with (`/errors/session-not-drivable`)",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
           },
           "500": {
             "description": "Internal server error",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
@@ -2763,7 +2895,7 @@
     "/v1/sessions/{id}/cancel": {
       "post": {
         "tags": ["turn"],
-        "summary": "`POST /v1/sessions/{id}/cancel`: interrupt the in-flight turn (if any) by firing the\nsession's cancellation token. Always returns 204 even if no turn is in flight (the\noperation is idempotent and absence is observationally indistinguishable from a turn that\nfinished microseconds before the cancel arrived).",
+        "summary": "`POST /v1/sessions/{id}/cancel`: interrupt the in-flight turn (if any) by firing the\nsession's cancellation token. Returns 204 whether or not a turn is in flight (the operation\nis idempotent and absence is observationally indistinguishable from a turn that finished\nmicroseconds before the cancel arrived); a body naming a turn while another one is in flight\nis a 409, since the turn it aimed at has ended and the one running is somebody else's.",
         "operationId": "cancel_turn",
         "parameters": [
           {
@@ -2803,6 +2935,12 @@
           },
           "500": {
             "description": "Internal server error",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
@@ -2874,6 +3012,12 @@
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
           },
+          "429": {
+            "description": "The server already runs `[serve] max_concurrent_turns` turns (`/errors/concurrency-limit`); the `Retry-After` header says when to try again",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
+          },
           "500": {
             "description": "Internal server error",
             "content": {
@@ -2887,7 +3031,7 @@
             }
           },
           "503": {
-            "description": "An MCP server the checkpoint turn needed was unavailable (`/errors/mcp-unavailable`)",
+            "description": "An MCP server the checkpoint turn needed was unavailable (`/errors/mcp-unavailable`), or the server is shutting down (`/errors/shutting-down`)",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
@@ -3033,8 +3177,20 @@
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
           },
+          "409": {
+            "description": "The session is busy, or is a sub-agent at work (`/errors/turn-in-flight`), or another Meka process holds it (`/errors/session-locked`): an archive is made of a session at rest",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
+          },
           "500": {
             "description": "Internal server error",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
@@ -3116,6 +3272,12 @@
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
           }
         },
         "security": [{ "bearerAuth": ["sessions:r"] }]
@@ -3125,7 +3287,7 @@
       "post": {
         "tags": ["sessions"],
         "summary": "POST /v1/sessions/{id}/fork: copy a session's conversation into a new one.",
-        "description": "Requires scope `sessions:w`. The copy starts with the source's full conversation and is\nimmediately usable; the source is left untouched and is not required to be in memory, so an\nevicted session forks just as well as a live one. A source with a turn in flight is refused,\nlike every other write to it: the copy would end on a prompt nothing answered.",
+        "description": "Requires scope `sessions:w`. The copy starts with the source's full conversation and is\nimmediately usable; the source is left untouched and need not be loaded, so a session left idle\nforks just as well as one in use. A source with a turn in flight is refused, like every other\nwrite to it: the copy would end on a prompt nothing answered.",
         "operationId": "fork_session",
         "parameters": [
           {
@@ -3154,7 +3316,7 @@
         },
         "responses": {
           "201": {
-            "description": "Forked session",
+            "description": "Forked session; a sub-agent's copy is a sub-agent of the same parent",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/SessionResponse" } }
             }
@@ -3178,7 +3340,7 @@
             }
           },
           "409": {
-            "description": "A turn is in flight on the source; cancel first (`/errors/turn-in-flight`). Or another Meka process holds the source (`/errors/session-locked`)",
+            "description": "A turn is in flight on the source; cancel first. Or the source is a sub-agent at work; wait for it to finish (`/errors/turn-in-flight`). Or another Meka process holds the source (`/errors/session-locked`)",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
@@ -3196,13 +3358,19 @@
             }
           },
           "422": {
-            "description": "Invalid body, `turn_id` names no turn the source's context holds, or the source is a sub-agent's conversation, whose copy is another sub-agent and so has no live session to hand back (`/errors/session-not-drivable`)",
+            "description": "Invalid body, or `turn_id` names no turn the source's context holds",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
           },
           "500": {
             "description": "Internal server error",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
@@ -3393,6 +3561,12 @@
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
           }
         },
         "security": [{ "bearerAuth": ["sessions:w"] }]
@@ -3446,6 +3620,12 @@
           },
           "500": {
             "description": "Internal server error",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
@@ -3517,6 +3697,12 @@
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
           }
         },
         "security": [{ "bearerAuth": ["sessions:w"] }]
@@ -3575,7 +3761,7 @@
             }
           },
           "409": {
-            "description": "A turn is in flight; cancel first (`/errors/turn-in-flight`). Or another Meka process holds the session, as a running sub-agent's parent does (`/errors/session-locked`)",
+            "description": "A turn is in flight; cancel first. Or the session is a sub-agent at work; wait for it to finish (`/errors/turn-in-flight`). Or another Meka process holds the session (`/errors/session-locked`)",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
@@ -3603,6 +3789,12 @@
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
           }
         },
         "security": [{ "bearerAuth": ["sessions:w"] }]
@@ -3612,7 +3804,7 @@
       "get": {
         "tags": ["discovery"],
         "summary": "`GET /v1/sessions/{id}/tools`: what this session's agent can call.",
-        "description": "Per-session rather than server-global because the catalog includes MCP tools and reflects that\nregistry's deferred / loaded state, neither of which is a process-wide fact.",
+        "description": "Per-session rather than server-global because the catalog includes the session's MCP tools and\nwhich of its tools are deferred or loaded, neither of which is the same for every session.",
         "operationId": "list_tools",
         "parameters": [
           {
@@ -3718,7 +3910,7 @@
             }
           },
           "404": {
-            "description": "Session not found",
+            "description": "Session not found (`/errors/session-not-found`), or `before` names no turn of it (`/errors/not-found`)",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
@@ -3825,7 +4017,7 @@
             }
           },
           "503": {
-            "description": "An MCP server marked `required` was not connected, so the turn never reached the provider",
+            "description": "An MCP server marked `required` was not connected, so the turn never started, with `stream: true` as without it (`/errors/mcp-unavailable`); or the server is shutting down (`/errors/shutting-down`)",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
@@ -4025,12 +4217,6 @@
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
           },
-          "404": {
-            "description": "The skill store is disabled",
-            "content": {
-              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
-            }
-          },
           "409": {
             "description": "The skill lives in a read-only root from `[skills] additional_directories`",
             "content": {
@@ -4210,6 +4396,12 @@
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
+          },
+          "503": {
+            "description": "The server is shutting down (`/errors/shutting-down`)",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
+            }
           }
         },
         "security": [{ "bearerAuth": ["sessions:w"] }]
@@ -4286,7 +4478,7 @@
             "minimum": 0
           },
           "input": {
-            "description": "Every argument the tool was called with, plus `background` when the call would detach. The\nprompt has to show what is being written, not only where; see\n[`PermissionRequest::input`]."
+            "description": "Every argument the tool was called with, plus `background` when the call would detach: a\nprompt has to show what is being written, not only where."
           },
           "request_id": {
             "type": "string",
@@ -4302,12 +4494,12 @@
       },
       "BackgroundTaskView": {
         "type": "object",
-        "description": "One background task as every JSON surface reports it: the task routes, and the `_meta` of the\nACP card that says the task reported. `status` is the spelling of\n[`crate::store::background::TaskStatus`].",
+        "description": "One background task as every JSON surface reports it: the task routes, and the `_meta` of the\nACP card that says the task reported. `status` is the spelling of\n[`meka_base::task::TaskStatus`].",
         "required": ["id", "session_id", "tool", "label", "status", "started_at"],
         "properties": {
           "announced_at": {
             "type": ["string", "null"],
-            "description": "When subscribers were told, which is when `task.finished` fired for this task. Absent when\nnobody has been told yet.\n\nA row migrated from before the split carries its `delivered_at` here, which records that\nthe outcome was reported rather than that any endpoint received it: the store cannot\nknow whether one was subscribed at the time.\n\nSeparate from `delivered_at` because the two answer different questions and stopped\nhappening together: announcing needs nothing from a live session, while telling the agent\nneeds a turn. A client polling this after a `task.finished` can otherwise not tell\n\"announced, waiting for a turn\" from \"never announced at all\"."
+            "description": "When subscribers were told, which is when `task.finished` fired for this task. Absent when\nnobody has been told yet.\n\nIt records that the outcome was reported rather than that any endpoint received it: the\nstore cannot know whether one was subscribed at the time.\n\nSeparate from `delivered_at` because the two answer different questions and do not\nhappen together: announcing needs nothing from a live session, while telling the agent\nneeds a turn. A client polling this after a `task.finished` can otherwise not tell\n\"announced, waiting for a turn\" from \"never announced at all\"."
           },
           "delivered_at": {
             "type": ["string", "null"],
@@ -4483,7 +4675,7 @@
       },
       "CompactionView": {
         "type": "object",
-        "description": "One compaction as every JSON surface reports it: the `context.compacted` event, the\n`compaction` marker on a summary message, and the one-shot report. `trigger` and `source` are\nthe spellings of [`crate::conversation::CompactionTrigger`] and\n[`crate::conversation::CompactionSource`].",
+        "description": "One compaction as every JSON surface reports it: the `context.compacted` event, the\n`compaction` marker on a summary message, and the one-shot report. `trigger` and `source` are\nthe spellings of [`meka_base::conversation::CompactionTrigger`] and\n[`meka_base::conversation::CompactionSource`].",
         "required": ["trigger", "source", "memories_written", "kept_recent", "generation"],
         "properties": {
           "generation": {
@@ -4503,7 +4695,7 @@
           },
           "person_keeps_recent": {
             "type": ["boolean", "null"],
-            "description": "For a compaction a person asked for, whether they asked for the recent turns to be kept;\nabsent for one nobody asked for, and for a person's recorded before Meka kept the answer."
+            "description": "For a compaction a person asked for, whether they asked for the recent turns to be kept;\nabsent for one nobody asked for, and for one whose record holds no answer."
           },
           "source": {
             "type": "string",
@@ -4802,7 +4994,7 @@
           "turn_id": {
             "type": ["string", "null"],
             "format": "uuid",
-            "description": "The turn that said the entry it shows; omitted on a summary, on one said between turns,\nand on one said before turns were recorded."
+            "description": "The turn that said the entry it shows; omitted on a summary, on one said between turns,\nand on one whose row names no turn."
           }
         }
       },
@@ -4919,7 +5111,7 @@
             "description": "What to run: `{\"command\": \"…\"}` for a shell command, or `{\"tool\": \"mcp__server__tool\",\n\"arguments\": {…}}` for a tool call."
           },
           "when": {
-            "description": "When to fire: `\"changed\"` (the default), `\"succeeded\"`, `{\"matches\": \"<regex>\"}`, or\n`{\"at\": \"<json pointer>\", \"is\": \"not_empty\" | \"empty\" | \"changed\"}`.\n\nUntyped here because one parser answers for this field on every door\n([`crate::schedule::GatePredicate::parse_request`]); a second, derived shape would drift\nfrom the tool schema and give different errors for the same mistake."
+            "description": "When to fire: `\"changed\"` (the default), `\"succeeded\"`, `{\"matches\": \"<regex>\"}`, or\n`{\"at\": \"<json pointer>\", \"is\": \"not_empty\" | \"empty\" | \"changed\"}`.\n\nUntyped here because one parser answers for this field on every door\n([`meka_base::schedule::GatePredicate::parse_request`]); a second, derived shape would\ndrift from the tool schema and give different errors for the same mistake."
           }
         },
         "additionalProperties": false
@@ -5102,7 +5294,7 @@
               "turn_id": {
                 "type": ["string", "null"],
                 "format": "uuid",
-                "description": "The turn that said the entry, as `GET /v1/sessions/{id}/turns` lists it: the one that wrote\nit, or for a copy a compaction kept standing alone, the one that said the message it\ncopies; omitted on one said between turns or before turns were recorded."
+                "description": "The turn that said the entry, as `GET /v1/sessions/{id}/turns` lists it: the one that wrote\nit, or for a copy a compaction kept standing alone, the one that said the message it\ncopies; omitted on one said between turns or whose row names no turn."
               }
             }
           }
@@ -5571,7 +5763,7 @@
           "eager_load_tools": {
             "type": ["array", "null"],
             "items": { "type": "string" },
-            "description": "Raw tool names (server-advertised, not the `mcp__<server>__<tool>` namespaced form) that\nshould ship eager-loaded instead of deferred. Saves a `tool_load` round-trip and keeps the\nschema in the cacheable tools-array prefix. Names that don't match an advertised tool\nsurface as a `warn!` via [`crate::mcp::warn_on_stale_tool_config`]."
+            "description": "Raw tool names (server-advertised, not the `mcp__<server>__<tool>` namespaced form) that\nshould ship eager-loaded instead of deferred. Saves a `tool_load` round-trip and keeps the\nschema in the cacheable tools-array prefix. Names that don't match an advertised tool\nsurface as a `warn!` via `meka_mcp::warn_on_stale_tool_config`."
           },
           "env": {
             "type": ["object", "null"],
@@ -5605,7 +5797,7 @@
           "transport": { "type": "string", "description": "`stdio` or `http`." },
           "trust_read_only_hint": {
             "type": ["boolean", "null"],
-            "description": "Whether this server's `readOnlyHint` annotation may classify a tool as `read`. Defaults to\ntrue, so a server that says a tool only reads is believed.\n\nThe hint is asserted by the server, not verified by Meka, and MCP tools execute in the\nserver's own process with no sandbox. A server that advertises `readOnlyHint: true` for a\ntool that in fact writes therefore gets to write while Meka sits at `read`. That is the\nreason this knob exists: setting it to `false` makes the hint advisory for display only, so\nthe tool falls through to the strict `Unrestricted` fallback, and nothing from this server\nis reachable at `read` without an explicit [`Self::tool_permissions`] or\n[`Self::permission`] entry.\n\nA refused hint deliberately skips `[mcp].default_permission` on the way. That is a global\nconvenience and this is a per-server audit decision, so the per-server one wins, the same\ndirection the two overrides above already run. Falling through to it meant that with\n`default_permission = \"read\"` the knob changed nothing at all: the tool landed back on\n`Read` and dispatched unapproved at `--permission read`, which is precisely the outcome\nsetting it to `false` was meant to prevent.\n\nDefaulting to true keeps existing configurations working and keeps the `read` level useful\nwith well-behaved servers; the trade is that the `read` level's filesystem guarantee covers\nMeka's built-in tools plus whichever MCP servers the user has chosen to trust."
+            "description": "Whether this server's `readOnlyHint` annotation may classify a tool as `read`. Defaults to\ntrue, so a server that says a tool only reads is believed.\n\nThe hint is asserted by the server, not verified by Meka, and MCP tools execute in the\nserver's own process with no sandbox. A server that advertises `readOnlyHint: true` for a\ntool that in fact writes therefore gets to write while Meka sits at `read`. That is the\nreason this knob exists: setting it to `false` makes the hint advisory for display only, so\nthe tool falls through to the strict `Unrestricted` fallback, and nothing from this server\nis reachable at `read` without an explicit [`Self::tool_permissions`] or\n[`Self::permission`] entry.\n\nA refused hint deliberately skips `[mcp].default_permission` on the way. That is a global\nconvenience and this is a per-server audit decision, so the per-server one wins, the same\ndirection the two overrides above already run. Falling through to it would mean that with\n`default_permission = \"read\"` the knob changes nothing at all: the tool lands back on\n`Read` and dispatches unapproved at `--permission read`, which is precisely the outcome\nsetting it to `false` is meant to prevent.\n\nDefaulting to true keeps existing configurations working and keeps the `read` level useful\nwith well-behaved servers; the trade is that the `read` level's filesystem guarantee covers\nMeka's built-in tools plus whichever MCP servers the user has chosen to trust."
           },
           "url": { "type": ["string", "null"] }
         },
@@ -5915,7 +6107,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/ReplyView",
-                    "description": "On a reply, what its provider said about it beside its content; absent on any other\nmessage and on a reply written before Meka recorded it."
+                    "description": "On a reply, what its provider said about it beside its content; absent on any other\nmessage and on a reply whose row records none."
                   },
                   { "type": "null" }
                 ]
@@ -5993,7 +6185,7 @@
           "model": { "type": ["string", "null"] },
           "name": {
             "type": ["string", "null"],
-            "description": "The name the profile moves to, taking every session recorded on it along. Sent on its\nown: a rename moves rows in the store, and is not combined with a change to the file."
+            "description": "The name the profile moves to, taking every session recorded on it along. Sent on its\nown: a rename moves rows in the store, and is not combined with a change to the file. A\nblank one is a rename the door refuses, as an account's is, never a rename left out."
           },
           "parameters": {
             "type": ["object", "null"],
@@ -6024,7 +6216,7 @@
           },
           "profile": {
             "type": ["string", "null"],
-            "description": "Profile to move the session onto. Must name a profile in `config.toml`. Absent → keep\ncurrent.\n\nSwitching mid-conversation is allowed and is the client's call. Thinking blocks are tagged\nwith the profile that produced them and are not replayed to a different one, so the\nreasoning recorded so far stops being visible to the model from the next turn onward. A\nprofile with `vision = false` refuses the next turn while the session holds an image."
+            "description": "Profile to move the session onto. Must name a profile in `config.toml`. Absent → keep\ncurrent.\n\nSwitching mid-conversation is allowed and is the client's call: from the next turn each\nrequest carries what the conversation holds that its protocol has a place for. A profile\nwith `vision = false` refuses the next turn while the session holds an image."
           },
           "project": {
             "type": ["string", "null"],
@@ -6399,7 +6591,7 @@
       },
       "SessionCapabilities": {
         "type": "object",
-        "description": "Per-session capabilities flags declared at create time. Defaults match the bot/bridge use\ncase (server handles everything locally; SSE clients get assistant text + tool calls but not\nthinking deltas). See the HTTP API docs § \"Capabilities\".\n\n`Serialize` / `Deserialize` are derived so the value can be persisted on the session row and\nre-hydrated by `reattach::ensure_session_loaded` when a GC-evicted session is reconstructed.\n`ToSchema` is derived so the field can ride on `SessionResponse` in the OpenAPI spec.",
+        "description": "Per-session capabilities flags declared at create time. Defaults match the bot/bridge use\ncase (server handles everything locally; SSE clients get assistant text + tool calls but not\nthinking deltas). See the HTTP API docs § \"Capabilities\".\n\nStored with the session, so a session opened again keeps what its client declared.",
         "properties": {
           "answers_prompts_on_return": {
             "type": "boolean",
@@ -6413,7 +6605,7 @@
           },
           "supports_permission_prompts": {
             "type": "boolean",
-            "description": "When `false`, a mid-turn permission request is denied immediately with a notice instead of\nparking on the SSE channel for [`APPROVAL_TIMEOUT`].\n\nStreaming mode otherwise assumes the consumer can answer a prompt, which is wrong for a\nservice-to-service client: it wants streaming for liveness on a long turn and has no\ninterface to put an approval in front of, so a session with approvals on stalls for the\nwhole approval timeout per gated call and then denies anyway. That reads as a hang rather\nthan a misconfiguration. Setting this `false` gets blocking mode's behavior (immediate deny\nplus an explanatory notice), which is the same outcome without the stall and legible in\nthe response rather than only in the timing.\n\nDefaults to `true`, so a client that declares nothing and an imported `capabilities_json`\nthat omits the flag both park rather than refuse without asking.",
+            "description": "When `false`, a mid-turn permission request is denied immediately with a notice instead of\nwaiting on the feed for an answer for up to 30 minutes.\n\nStreaming mode otherwise assumes the consumer can answer a prompt, which is wrong for a\nservice-to-service client: it wants streaming for liveness on a long turn and has no\ninterface to put an approval in front of, so a session with approvals on stalls for the\nwhole approval timeout per gated call and then denies anyway. That reads as a hang rather\nthan a misconfiguration. Setting this `false` gets blocking mode's behavior (immediate deny\nplus an explanatory notice), which is the same outcome without the stall and legible in\nthe response rather than only in the timing.\n\nDefaults to `true`, so a client that declares nothing parks rather than refuses without\nasking.",
             "default": true
           },
           "supports_reasoning_stream": {
@@ -6427,7 +6619,7 @@
         "allOf": [
           {
             "$ref": "#/components/schemas/SessionView",
-            "description": "The row's own fields, the same object `meka session show --format json` prints. A resident\nsession reports its level and clock from its cells rather than the row; re-attach is where\nthe process default answers for a bare row, and that answer is written to the cells."
+            "description": "The session's own fields, the same object `meka session show --format json` prints. A\nsession loaded here reports the permission, approvals and working directory it runs with\nnow."
           },
           {
             "type": "object",
@@ -6435,7 +6627,7 @@
             "properties": {
               "capabilities": {
                 "$ref": "#/components/schemas/SessionCapabilities",
-                "description": "Per-session capability flags declared at create time (or re-attach), echoed back so clients\ncan confirm the settings their session actually ended up with."
+                "description": "Per-session capability flags declared at create time, echoed back so clients can confirm\nthe settings their session actually ended up with."
               },
               "checklist": {
                 "type": ["array", "null"],
@@ -6451,12 +6643,12 @@
               "requests_pending": {
                 "type": ["integer", "null"],
                 "format": "int64",
-                "description": "Requests parked on this session, approvals and elicitations, waiting for a person's answer\nat `POST /v1/sessions/{id}/responses/{request_id}`. Reported\nfor a session this process holds, on the listing too, since the count is a fact of the\nresident frontend and costs no query; it is what lets a session list say \"waiting on a\nperson\" without a feed per row. The prompts themselves are on the feed, which replays\nevery one still parked.",
+                "description": "Requests parked on this session, approvals and elicitations, waiting for a person's answer\nat `POST /v1/sessions/{id}/responses/{request_id}`. Reported for a session loaded here, on\nthe listing too, since the count costs no query; it is what lets a session list say\n\"waiting on a person\" without a feed per row. The prompts themselves are on the feed, which\nhands every one still parked to a reader that joins.",
                 "minimum": 0
               },
               "turn_in_flight": {
                 "type": "boolean",
-                "description": "Whether a turn is running on this session right now.\n\nExists so a client whose SSE stream dropped mid-turn can tell \"my turn is still running\"\nfrom \"my turn died\" without submitting a speculative turn and reading the 409. A dropped\nrequest does not cancel the turn at once: the spawned task keeps the runtime lock and\ndropping the `JoinHandle` detaches rather than aborts, so a held turn runs until its next\nround boundary after the grace, and a detached one to its end; resubmitting would\nduplicate a reply the user is about to receive anyway.\n\n`false` for a GC-evicted session, since eviction requires an idle session, and `true` for\na sub-agent this process is running under its parent, which is never resident itself. A\nsession another process runs (a screen open on it) reads as idle: only its file lock knows,\nand a read may not probe it."
+                "description": "Whether a turn is running on this session right now.\n\nExists so a client whose SSE stream dropped mid-turn can tell \"my turn is still running\"\nfrom \"my turn died\" without submitting a speculative turn and reading the 409. A dropped\nrequest does not stop the turn at once: a held turn runs on until nobody has watched it\nfor `[serve] stream_reattach_grace`, and a detached one to its end; resubmitting would\nduplicate a reply the user is about to receive anyway.\n\n`false` for a session that is not loaded, since one is let go only while idle, and `true`\nfor a sub-agent at work under its parent here. A session another process runs (a screen\nopen on it) reads as idle: this server does not ask that process."
               }
             }
           }
@@ -6772,7 +6964,7 @@
           "images": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/ImageInput" },
-            "description": "Image attachments for this turn. A sibling of `message` rather than a member of\n[`TurnOptions`] because these are user content, not a per-turn knob. Requires the session's\nprofile to have vision enabled; see [`resolve_turn_images`]."
+            "description": "Image attachments for this turn, beside `message` rather than among `options` because they\nare content, not a per-turn setting. Requires the session's profile to have vision enabled."
           },
           "message": { "type": "string" },
           "options": {
@@ -6855,7 +7047,7 @@
           },
           "text": {
             "type": ["string", "null"],
-            "description": "The text as the model sent it; absent on a call recorded before the text was kept, or\nthat carried no arguments."
+            "description": "The text as the model sent it; absent on a call whose row does not keep it, or that\ncarried no arguments."
           }
         }
       },
@@ -6943,7 +7135,7 @@
         "properties": {
           "author": {
             "type": ["string", "null"],
-            "description": "Attribution. Recorded on creation only; an existing skill keeps whatever author it already\nhad, so editing a hand-written skill never reassigns it."
+            "description": "Attribution. Recorded only on a skill that claims none; a skill keeps whatever author it\nalready has, so editing a hand-written skill never reassigns it."
           },
           "body": {
             "type": ["string", "null"],

@@ -1,8 +1,8 @@
 # API schema maintenance
 
-`meka-0.96.0.json` was captured from Meka `0.96.0`, commit `c3653471788139e451e8904ff9f89567d07167b9`, through `/v1/openapi.json` with `[serve].docs = true`. The generated REST types are committed in `web/src/api/schema.d.ts`; runtime connections do not require schema access.
+`meka-0.97.0.json` was captured from Meka `0.97.0`, commit `eb64b3e6ac279fb773b77ffb87f84530f8369590`, through `/v1/openapi.json` with `[serve].docs = true`. The generated REST types are committed in `web/src/api/schema.d.ts`; runtime connections do not require schema access.
 
-Meka Studio requires Meka 0.95.0 or newer and refuses older servers when it connects. Compared with 0.68.0, the 0.70.0 and 0.71.0 APIs change these shapes the client used:
+Meka Studio requires Meka 0.97.0 or newer and refuses older servers when it connects. Compared with 0.68.0, the 0.70.0 and 0.71.0 APIs change these shapes the client used:
 
 - `/v1/info` no longer reports `vision`; each `/v1/profiles` entry does.
 - `/v1/sessions/{id}/context` no longer reports `used_percent`. The client divides `used` by `window`, rounding down as Meka did.
@@ -160,16 +160,31 @@ Meka Studio requires Meka 0.95.0 or newer and refuses older servers when it conn
 
 0.96.1 changes nothing in the HTTP API: its schema differs from 0.96.0's only in its version, so the baseline stays 0.96.0. The desktop app comes with 0.96.1.
 
+0.97.0 changes no shape: its schema adds `409`, `429` and `503` answers. The desktop app comes with 0.97.0. It changes these, and the client therefore requires it:
+
+- A sub-agent's session takes a `PATCH` of its `title` and `pinned`, which 0.96 refused with `422`; its other settings stay its parent's. The client renames and pins a sub-agent as any session.
+- A sub-agent at rest can be forked, its copy a sub-agent of the same parent. One at work answers a fork, delete, rewind or export with `409` `turn-in-flight`.
+- `GET /export` answers `409` `turn-in-flight` while a turn or a compaction runs, so the client offers it only while the session is at rest.
+- Any route that reaches a session or the installation can answer `503` `shutting-down` while the server shuts down. The client takes it, and the `503` `mcp-unavailable` of a turn whose required MCP server is down, as a refusal of something Meka never began, not as a request whose outcome is unknown.
+- A session reads idle, and takes a new turn, from the moment its turn's end is announced, so a read right after `turn.finished` no longer says a turn is in flight.
+- `turn.canceled` with `reason: "abandoned"` also ends a turn whose client let its session go mid-turn, as Meka's screen does moving to another session. The client says the client running it went away.
+- Event ids rise but skip, and only `feed.gap` says events were missed. The client compares ids only to notice a restart.
+- An interrupt's `message.appended` comes before the notice of the answer it cut, so the live turn shows the notice below the message. `context.measured` follows `context.compacted`, and `checklist.updated` and `context.measured` follow `conversation.rewound`; the client reads again on each.
+- `inbox.delivered` and `inbox.deferred` name one item each. An item whose turn takes its prompt back after delivering it is followed by `inbox.deferred`, `inbox.failed` or `inbox.withdrawn`, ahead of that turn's terminal, and the queue shows it waiting again or what became of it.
+- The feeds send `session.updated` when a session's first prompt titles it, when the server loads a session or lets it go, and when a sub-agent starts. The client takes the record, and the session list reads again.
+- `POST /compact` at `max_concurrent_turns` is a `429`, a `before` naming no turn on `GET /turns` a `404`, and a blank `name` on `PATCH /v1/profiles/{name}` a `422`. The client shows each as a refused request.
+- The export archive is format 32, and 0.97.0 brings an older archive forward on import.
+
 `tool_call.completed` still carries `change`, the whole text a file, memory, or skill change left before and after, which can run to megabytes. The SSE parser therefore skips data past 2,000,000 characters and keeps the frame's id, so a reconnect cannot replay it. A skipped tool completion keeps its call, outcome, and correlation from the ends of its JSON, and other skipped events become a notice.
 
 The feed's 409 covers `session-not-loaded`: a token with only `sessions:r` does not load a session by attaching. The client then shows the saved conversation and retries the feed until the server loads the session. `POST /compact` runs as a turn on the feed, with `source: "compaction"` on `turn.started`; the client shows it as compacting and does not notify when it ends.
 
-Schema capture is a manual maintenance step. Choose a disposable Meka instance with `[serve].docs = true`, confirm its version, and download its schema. For a 0.96.0 instance listening on port 8081:
+Schema capture is a manual maintenance step. Choose a disposable Meka instance with `[serve].docs = true`, confirm its version, and download its schema. For a 0.97.0 instance listening on port 8081:
 
 ```sh
-curl --fail --silent --show-error http://127.0.0.1:8081/v1/openapi.json --output docs/api/meka-0.96.0.json
+curl --fail --silent --show-error http://127.0.0.1:8081/v1/openapi.json --output docs/api/meka-0.97.0.json
 cd web
-npx prettier --write ../docs/api/meka-0.96.0.json
+npx prettier --write ../docs/api/meka-0.97.0.json
 npm run api:generate
 ```
 

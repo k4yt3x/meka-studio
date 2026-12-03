@@ -17,7 +17,6 @@ export function SessionHeading({
 }) {
   const { controller } = useConnection();
   const canWrite = useCan('sessions:w');
-  const editable = canWrite && !session.parent_id;
   const [draft, setDraft] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -36,7 +35,7 @@ export function SessionHeading({
     setFailed(false);
     onError(undefined);
   }
-  useShortcut('renameSession', rename, editable && !disabled && !open);
+  useShortcut('renameSession', rename, canWrite && !disabled && !open);
   useEffect(() => {
     mounted.current = true;
     onError(undefined);
@@ -68,7 +67,7 @@ export function SessionHeading({
       !editing.current ||
       pending.current ||
       disabled ||
-      !editable ||
+      !canWrite ||
       !controller ||
       draft === undefined
     )
@@ -167,7 +166,7 @@ export function SessionHeading({
             <X size={14} />
           </Button>
         </span>
-      ) : editable ? (
+      ) : canWrite ? (
         <button
           ref={trigger}
           type="button"

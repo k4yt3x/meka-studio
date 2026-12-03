@@ -1417,7 +1417,11 @@ export class SessionController {
     if (this.disposed || !this.canWrite) throw new Error('Session settings are read only.');
     if (this.deletions.has(id)) throw new Error('Wait for session deletion to finish.');
     const entry = this.entries.get(id);
-    if (entry?.state.session?.parent_id)
+    // A sub-agent's title and pin label its record; its other settings are its parent's terms.
+    if (
+      entry?.state.session?.parent_id &&
+      Object.keys(patch).some((key) => key !== 'title' && key !== 'pinned')
+    )
       throw new Error('Sub-agent sessions are controlled by their parent.');
     if (this.settingsChanges.has(id))
       throw new Error('Wait for the current settings change to finish.');

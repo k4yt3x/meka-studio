@@ -1,7 +1,7 @@
 import { record } from './events';
 
-// Meka 0.95.0: src/tools.rs::resolve_primary_param. History carries inputs, but not the
-// display summaries Meka resolves from them.
+// Meka 0.97.0: crates/meka-tools/src/tools.rs::resolve_primary_param. History carries inputs, but
+// not the display summaries Meka resolves from them.
 const primaryKeys: Readonly<Record<string, string>> = {
   agent_delete: 'id',
   agent_followup: 'id',
@@ -84,7 +84,7 @@ function mcpSummary(input: Record<string, unknown>): string | undefined {
 
 function primarySummary(name: string, input: unknown): string | undefined {
   if (!record(input)) return undefined;
-  // Meka's src/tools/registry.rs::server_of_tool.
+  // Meka's crates/meka-tools/src/registry.rs::server_of_tool.
   if (name.startsWith('mcp__') && name.slice(5).includes('__')) return mcpSummary(input);
   const get = (key: string) => (Object.hasOwn(input, key) ? input[key] : undefined);
   if (name === 'image_render') {

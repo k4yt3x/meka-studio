@@ -4809,9 +4809,10 @@ select option:where(:not([data-surface^='monaco'] *)) {
   font-size: 0.8em;
   line-height: 1.5;
 }
+/* One line tall, so the icon centers on the first line at any conversation font size. */
 .turn-notice > svg {
   flex-shrink: 0;
-  margin-top: 0.2em;
+  height: 1lh;
 }
 .turn-notice[data-level='warning'] {
   color: var(--warning);

@@ -254,8 +254,15 @@ export class ApiClient {
         }
         throw this.mekaUnavailable(error, sequence);
       }
-      // A gateway timeout or server error does not establish whether an upstream write committed.
-      if (method !== 'GET' && (response.status === 408 || response.status >= 500))
+      // A gateway timeout or server error does not establish whether an upstream write committed,
+      // except Meka's refusals of what it never began: a shutdown under way, or a turn whose
+      // required MCP server is down.
+      if (
+        method !== 'GET' &&
+        (response.status === 408 || response.status >= 500) &&
+        !error.is('shutting-down') &&
+        !error.is('mcp-unavailable')
+      )
         throw new UncertainMutationError(error);
       if (
         method === 'GET' &&

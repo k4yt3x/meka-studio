@@ -23,7 +23,7 @@ export function SessionMetadataItems({
   onPin: () => void;
 }) {
   const canWrite = useCan('sessions:w');
-  const unavailable = disabled || !canWrite || Boolean(session.parent_id);
+  const unavailable = disabled || !canWrite;
   return (
     <>
       <Item className="menu-item" disabled={unavailable} onSelect={onRename}>

@@ -409,7 +409,7 @@ it.each([
     expect(isSessionRunning(f.state())).toBe(false);
     if (status === 'failed') expect(f.state().submissions[0]?.error).toBe('Provider refused.');
     if (status === 'canceled')
-      expect(f.state().notices[0]?.text).toContain('nobody was following it');
+      expect(f.state().notices[0]?.text).toContain('client running it went away');
   },
 );
 

@@ -1096,7 +1096,7 @@ function SessionActions({
             <DropdownMenu.Separator className="menu-separator" />
             <DropdownMenu.Item
               className="menu-item"
-              disabled={action.busy}
+              disabled={action.busy || running}
               onSelect={() => exportSession()}
             >
               <Export size={14} />

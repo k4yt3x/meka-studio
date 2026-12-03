@@ -17,8 +17,8 @@ export function isSubscription(backend: string | null | undefined) {
   return BACKENDS.some((entry) => entry.id === backend && entry.subscription);
 }
 
-// Meka 0.95.0: src/config.rs::Backend::reads_account_key and reads_profile_key. Meka refuses a
-// key the backend never reads, so the forms offer only these.
+// Meka 0.97.0: crates/meka-base/src/config.rs::Backend::reads_account_key and reads_profile_key.
+// Meka refuses a key the backend never reads, so the forms offer only these.
 export function readsAccountKey(backend: string, key: string) {
   if (key === 'client_id' || key === 'oauth_token_url') return isSubscription(backend);
   if (key === 'interleaved_thinking') return backend === 'anthropic-messages';
