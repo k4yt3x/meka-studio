@@ -130,6 +130,28 @@ function readPosition(node: HTMLElement, following: boolean): Position {
     anchor: { message, into: top - found.getBoundingClientRect().top + origin },
   };
 }
+/** How far above the view the start of the history held reads the page before it. */
+const HISTORY_REACH = 400;
+/**
+ * The position of the last saved message, or tool call in one, that begins beyond the reach of the
+ * history's start from the latest, if any does. Letting go of only what comes before it leaves the
+ * start out of reach of a reader following the latest, who would read it again at once.
+ */
+function keepFrom(node: HTMLElement) {
+  const marks = node.querySelectorAll<HTMLElement>('[data-message], [data-position]');
+  const end = node.getBoundingClientRect().top - node.scrollTop + node.scrollHeight;
+  const reach = node.clientHeight + HISTORY_REACH;
+  let found: HTMLElement | undefined;
+  for (let low = 0, high = marks.length - 1; low <= high;) {
+    const middle = (low + high) >> 1;
+    if (end - marks[middle]!.getBoundingClientRect().top > reach) {
+      found = marks[middle];
+      low = middle + 1;
+    } else high = middle - 1;
+  }
+  const position = found?.dataset.position ?? found?.dataset.message;
+  return position === undefined ? undefined : Number(position);
+}
 function placePosition(node: HTMLElement, { top, anchor }: Position) {
   const found = anchor && node.querySelector(`[data-message="${anchor.message}"]`);
   if (!anchor || !found) node.scrollTop = top;
@@ -698,8 +720,11 @@ export function Conversation({ state }: { state: SessionState }) {
   // While the reader follows the latest, the conversation holds the history's last pages alone, so
   // a long session does not grow the page without end; reading up reads earlier ones again.
   useEffect(() => {
-    if (following.current && !held.current && !seek.current && editing === undefined)
-      controller?.keepLatest(state.id);
+    const node = scroller.current;
+    if (!node || !following.current || held.current || seek.current || editing !== undefined)
+      return;
+    const from = keepFrom(node);
+    if (from !== undefined) controller?.keepLatest(state.id, from);
   }, [controller, state.id, state.saved, editing]);
   // A long running turn's finished rounds move from live to saved, below the reader following the
   // latest; one reading further up has nothing move under them.
@@ -1156,7 +1181,7 @@ function HistoryStart({
       (records) => {
         if (records.some((record) => record.isIntersecting)) reach();
       },
-      { root: root.current, rootMargin: '400px 0px 0px' },
+      { root: root.current, rootMargin: `${HISTORY_REACH}px 0px 0px` },
     );
     observer.observe(element);
     return () => observer.disconnect();
@@ -1495,12 +1520,14 @@ function Message({
   const turnOf = new Map(messages.map(({ index, message }) => [index, message.turn_id ?? '']));
   // Saved messages are known by their place in the history; live ones by their place here.
   const at = new Map(messages.map(({ index, message }) => [index, message.position ?? index]));
+  const positionOf = new Map(messages.map(({ index, message }) => [index, message.position]));
   const render = ({ block, index, messageIndex }: (typeof content)[number]) => (
     <ContentBlock
       key={`${at.get(messageIndex)}:${index}`}
       block={block}
       sessionId={sessionId}
       turnId={turnOf.get(messageIndex)}
+      position={positionOf.get(messageIndex)}
       result={block.type === 'tool_use' ? toolResults.get(block) : undefined}
       asWritten={fromPerson && message.role === 'user'}
     />
@@ -1757,6 +1784,7 @@ function ContentBlock({
   block,
   sessionId,
   turnId,
+  position,
   result,
   asWritten = false,
 }: {
@@ -1764,6 +1792,8 @@ function ContentBlock({
   sessionId: string;
   /** The turn it is part of, which names its tool calls. */
   turnId?: string | undefined;
+  /** The history position of its message, when saved. */
+  position?: number | undefined;
   result?: ToolResultBlock | undefined;
   /** Whether its words are a person's, shown as written rather than as Markdown. */
   asWritten?: boolean;
@@ -1812,6 +1842,7 @@ function ContentBlock({
       return (
         <ToolCard
           call={`${sessionId}:${turnId ?? ''}:${block.id}`}
+          position={position}
           name={block.name}
           input={block.input}
           status={result ? (result.is_error ? 'Error' : 'Completed') : 'Arguments'}

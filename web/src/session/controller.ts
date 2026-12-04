@@ -611,12 +611,12 @@ export class SessionController {
     }
   }
   /**
-   * Lets go of the session `id`'s history before its last page, to be read again as earlier pages,
-   * once it holds more than two pages: for the conversation shown while the reader follows the
-   * latest, so a long session does not grow the page without end. Not while earlier history is
-   * being read, which needs what it reads kept.
+   * Lets go of the session `id`'s history before its last page, or before the message at `from`
+   * when that keeps more, to be read again as earlier pages, once it holds more than two pages: for
+   * the conversation shown while the reader follows the latest, so a long session does not grow
+   * the page without end. Not while earlier history is being read, which needs what it reads kept.
    */
-  keepLatest(id: string) {
+  keepLatest(id: string, from: number) {
     const entry = this.entries.get(id);
     const saved = entry?.state.saved;
     if (
@@ -627,7 +627,12 @@ export class SessionController {
       saved.messages.length <= this.pageSize() * 2
     )
       return;
-    this.publish(entry, { saved: latestOf(saved, this.pageSize()) });
+    const start = saved.messages.findIndex(
+      (message) => message.position !== undefined && message.position >= from,
+    );
+    const shown = start < 0 ? 0 : saved.messages.length - start;
+    const latest = latestOf(saved, Math.max(this.pageSize(), shown));
+    if (latest !== saved) this.publish(entry, { saved: latest });
   }
   /**
    * Reads the session `id`'s running turn's finished rounds as history, which the conversation

@@ -143,7 +143,8 @@ export function startHistory(
 
 /**
  * The history with `items`, read after what it holds, up to `position`: edits among them take
- * their ranges out of what is held. Items held already are not taken again.
+ * their ranges out of what is held. Items held already are not taken again. The history itself
+ * when nothing came after it.
  */
 export function extendHistory(
   saved: SavedHistory,
@@ -167,7 +168,9 @@ export function extendHistory(
       messages.push(message);
     }
   }
-  return { ...saved, messages, taken, position: Math.max(saved.position, reach(items, position)) };
+  const reached = Math.max(saved.position, reach(items, position));
+  if (!copied && reached === saved.position) return saved;
+  return { ...saved, messages, taken, position: reached };
 }
 
 /**

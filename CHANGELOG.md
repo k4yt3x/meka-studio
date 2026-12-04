@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.49.1] - 2026-12-04
+
+### Fixed
+
+- A long conversation no longer reloads its messages every minute or when the window gains focus.
+
 ## [0.49.0] - 2026-12-03
 
 ### Added
@@ -930,7 +936,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Light and dark themes, narrow layouts, and collapsible, resizable session panels.
 - Hosting at the root or a subpath, with GitHub Pages deployment on version tags.
 
-[Unreleased]: https://github.com/k4yt3x/meka-studio/compare/0.49.0...HEAD
+[Unreleased]: https://github.com/k4yt3x/meka-studio/compare/0.49.1...HEAD
+[0.49.1]: https://github.com/k4yt3x/meka-studio/compare/0.49.0...0.49.1
 [0.49.0]: https://github.com/k4yt3x/meka-studio/compare/0.48.0...0.49.0
 [0.48.0]: https://github.com/k4yt3x/meka-studio/compare/0.47.0...0.48.0
 [0.47.0]: https://github.com/k4yt3x/meka-studio/compare/0.46.2...0.47.0

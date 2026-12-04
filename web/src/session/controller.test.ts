@@ -2534,11 +2534,11 @@ it('lets go of all but the last page once it holds more than two, to read again 
   f.history.sayAll(Array.from({ length: 250 }, (_, index) => said(index)));
   const { controller, state } = await reopened(f);
   await controller.earlier('s');
-  controller.keepLatest('s');
+  controller.keepLatest('s', state().saved!.position);
   expect(state().saved?.messages).toHaveLength(200);
   f.history.say(said(250));
   await controller.refresh('s');
-  controller.keepLatest('s');
+  controller.keepLatest('s', state().saved!.position);
   expect(texts(state().saved?.messages)).toEqual(
     Array.from({ length: 100 }, (_, index) => `message ${index + 151}`),
   );
@@ -2549,18 +2549,47 @@ it('lets go of all but the last page once it holds more than two, to read again 
   );
 });
 
+it('keeps the history it holds when a refresh finds nothing after it', async () => {
+  const f = await fixture();
+  f.history.sayAll(Array.from({ length: 5 }, (_, index) => said(index)));
+  const { controller, state } = await reopened(f);
+  const held = state().saved;
+  await controller.refresh('s');
+  expect(state().saved).toBe(held);
+  f.history.say(said(5));
+  await controller.refresh('s');
+  expect(state().saved?.messages).toHaveLength(6);
+});
+
+it('keeps what the conversation shows from, though more than the last page', async () => {
+  const f = await fixture();
+  f.history.sayAll(Array.from({ length: 250 }, (_, index) => said(index)));
+  const { controller, state } = await reopened(f);
+  await controller.earlier('s');
+  f.history.say(said(250));
+  await controller.refresh('s');
+  const held = state().saved!;
+  controller.keepLatest('s', held.messages[0]!.position!);
+  expect(state().saved).toBe(held);
+  controller.keepLatest('s', held.messages[10]!.position!);
+  expect(texts(state().saved?.messages)).toEqual(
+    Array.from({ length: 191 }, (_, index) => `message ${index + 60}`),
+  );
+  expect(state().saved?.earlier).toBe(true);
+});
+
 it('keeps what a read back through earlier history reads, letting go of nothing meanwhile', async () => {
   const f = await fixture();
   f.history.sayAll(Array.from({ length: 50 }, (_, index) => said(index)));
   const { controller, state } = await reopened(f, { pageSize: 10 });
   // As the conversation would, following the latest while the read goes on.
   await controller.readEarlierUntil('s', async (saved) => {
-    controller.keepLatest('s');
+    controller.keepLatest('s', saved.position);
     await Promise.resolve();
     return saved.messages.length >= 50;
   });
   expect(state().saved?.messages).toHaveLength(50);
-  controller.keepLatest('s');
+  controller.keepLatest('s', state().saved!.position);
   expect(state().saved?.messages).toHaveLength(10);
 });
 

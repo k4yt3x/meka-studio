@@ -13,6 +13,7 @@ const REMEMBERED = 500;
 
 export function ToolCard({
   call,
+  position,
   name,
   input,
   displaySummary,
@@ -23,6 +24,8 @@ export function ToolCard({
 }: {
   /** The call, the same live and saved, so a card opened live is open in history too. */
   call?: string | undefined;
+  /** The history position of the message that made the call, when saved. */
+  position?: number | undefined;
   name: string;
   input: unknown;
   displaySummary?: string | undefined;
@@ -42,6 +45,7 @@ export function ToolCard({
   const card = (
     <details
       className={`tool-card ${isError ? 'tool-error' : ''}`}
+      data-position={position}
       open={open}
       onToggle={(event) => {
         const now = event.currentTarget.open;
