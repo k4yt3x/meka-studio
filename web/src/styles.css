@@ -1556,6 +1556,8 @@ pre.bounded {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
+  /* A name, word or badge too long for the card breaks rather than reaching past its edge. */
+  overflow-wrap: anywhere;
   transition:
     box-shadow 0.2s,
     border-color 0.2s;
@@ -1566,7 +1568,6 @@ pre.bounded {
 }
 .resource-card h2 {
   font-size: 0.9rem;
-  overflow-wrap: anywhere;
 }
 .resource-card p {
   font-size: 0.79rem;
@@ -1580,7 +1581,6 @@ pre.bounded {
   -webkit-line-clamp: 3;
   overflow: hidden;
   font-style: italic;
-  overflow-wrap: anywhere;
 }
 .card-meta {
   display: flex;
