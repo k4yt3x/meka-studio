@@ -1,79 +1,107 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { FolderKanban, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useAction } from '../components/actions';
 import { useCan, useConnection, useRuntime } from '../connections/context';
 import { segment, type Schema } from '../api/client';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
-import { ConfirmButton, Empty, ErrorNotice, Field, Loading, Timestamp } from '../components/common';
+import { ConfirmAction, Empty, ErrorNotice, Field, Loading } from '../components/common';
+import { RowMenu } from '../components/row-menu';
+import { ago } from '../components/time';
 import { useProjects } from './projects-query';
 
+type Opened = { kind: 'rename' | 'remove'; name: string };
+
+/** How many of a thing there are, as `1 memory` or `118 memories`. */
+function count(value: number, one: string, many: string) {
+  return `${value.toLocaleString()} ${value === 1 ? one : many}`;
+}
+
+/** Meka's projects, a line apiece, so a long list reads at a glance. */
 export function ProjectsPage() {
   const { api } = useConnection();
   const runtime = useRuntime();
   // A project is a memory tier, so Meka writes projects under the memory scope.
   const canWrite = useCan('memory:w');
+  const writable = canWrite ? undefined : 'Requires memory:w';
   const projects = useProjects();
   const [creating, setCreating] = useState(false);
-  const [renaming, setRenaming] = useState<string>();
+  const [opened, setOpened] = useState<Opened>();
+  // What opened a dialog takes the focus back once it closes, if it is still there.
+  const opener = useRef<HTMLElement>(null);
+  const open = (next: Opened) => (trigger: HTMLElement) => {
+    opener.current = trigger;
+    setOpened(next);
+  };
+  const dialog = {
+    onOpenChange: (value: boolean) => {
+      if (!value) setOpened(undefined);
+    },
+    onCloseAutoFocus: (event: Event) => {
+      event.preventDefault();
+      if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
+    },
+  };
+  const renaming = opened?.kind === 'rename' ? opened.name : undefined;
+  const removing = opened?.kind === 'remove' ? opened.name : undefined;
+  const listed = projects.data?.projects;
   return (
     <div className="page">
       <header className="page-heading">
         <h1>Projects</h1>
-        <Button
-          disabled={!canWrite}
-          title={!canWrite ? 'Requires memory:w' : undefined}
-          onClick={() => setCreating(true)}
-        >
+        <Button disabled={!canWrite} title={writable} onClick={() => setCreating(true)}>
           <Plus size={16} />
           New project
         </Button>
       </header>
       <ErrorNotice error={projects.error} />
       {projects.isFetching && !projects.data && <Loading fill />}
-      <div className="stack">
-        {projects.data?.projects.map((project) => (
-          <article className="panel project-card" key={project.name}>
-            <header className="card-heading">
-              <FolderKanban size={19} />
-              <h2>{project.name}</h2>
-            </header>
-            <dl className="facts">
-              <dt>Memories</dt>
-              <dd>{project.memories}</dd>
-              <dt>Sessions</dt>
-              <dd>{project.sessions}</dd>
-              <dt>Added</dt>
-              <dd>
-                <Timestamp value={project.created_at} />
-              </dd>
-            </dl>
-            <div className="actions">
-              <Button
-                variant="ghost"
-                disabled={!canWrite}
-                onClick={() => setRenaming(project.name)}
-              >
-                <Pencil size={15} />
-                Rename
-              </Button>
-              <ConfirmButton
-                disabled={!canWrite}
-                title="Remove project"
-                description="Meka removes a project only once no memory or session is on it."
-                onConfirm={async () => {
-                  await api?.mutate('DELETE', `/v1/projects/${segment(project.name)}`);
-                  await runtime.queries.invalidateQueries();
-                }}
-              >
-                <Trash2 size={15} />
-                Remove
-              </ConfirmButton>
-            </div>
-          </article>
-        ))}
-      </div>
-      {projects.data?.projects.length === 0 && <Empty title="No projects yet" />}
+      {listed && listed.length > 0 && (
+        <ul className="panel project-list" aria-label="Projects">
+          {listed.map((project) => (
+            <li className="project-row" key={project.name}>
+              <span className="project-name">
+                <FolderKanban size={16} aria-hidden="true" />
+                <strong title={project.name}>{project.name}</strong>
+              </span>
+              <span className="project-facts">
+                <span>{count(project.memories, 'memory', 'memories')}</span>
+                <span>{count(project.sessions, 'session', 'sessions')}</span>
+                <span>
+                  Added{' '}
+                  <time
+                    dateTime={project.created_at}
+                    title={new Date(project.created_at).toLocaleString()}
+                  >
+                    {ago(project.created_at)}
+                  </time>
+                </span>
+              </span>
+              <RowMenu
+                label={`More for ${project.name}`}
+                items={[
+                  {
+                    label: 'Rename',
+                    icon: <Pencil size={14} />,
+                    title: writable,
+                    disabled: !canWrite,
+                    onSelect: open({ kind: 'rename', name: project.name }),
+                  },
+                  {
+                    label: 'Remove',
+                    icon: <Trash2 size={14} />,
+                    title: writable,
+                    disabled: !canWrite,
+                    danger: true,
+                    onSelect: open({ kind: 'remove', name: project.name }),
+                  },
+                ]}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+      {listed?.length === 0 && <Empty title="No projects yet" />}
       <Dialog open={creating} onOpenChange={setCreating} title="New project">
         {creating && (
           <ProjectForm
@@ -86,9 +114,7 @@ export function ProjectsPage() {
       </Dialog>
       <Dialog
         open={renaming !== undefined}
-        onOpenChange={(open) => {
-          if (!open) setRenaming(undefined);
-        }}
+        {...dialog}
         title="Rename project"
         description="Its sessions and memories move with it."
       >
@@ -97,11 +123,22 @@ export function ProjectsPage() {
             initial={renaming}
             onSaved={async () => {
               await runtime.queries.invalidateQueries();
-              setRenaming(undefined);
+              setOpened(undefined);
             }}
           />
         )}
       </Dialog>
+      <ConfirmAction
+        open={removing !== undefined}
+        {...dialog}
+        title="Remove project"
+        description={`Remove “${removing ?? ''}”? Meka removes a project only once no memory or session is on it.`}
+        onConfirm={async () => {
+          if (removing === undefined || !api) return;
+          await api.mutate('DELETE', `/v1/projects/${segment(removing)}`);
+          await runtime.queries.invalidateQueries();
+        }}
+      />
     </div>
   );
 }

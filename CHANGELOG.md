@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Projects** lists each project on one line, with rename and remove in its menu.
+
 ## [0.49.1] - 2026-12-04
 
 ### Fixed
