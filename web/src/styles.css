@@ -1545,43 +1545,6 @@ pre.bounded {
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   gap: 18px;
 }
-.resource-card {
-  padding: 20px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--bg);
-  color: var(--text);
-  text-align: left;
-  min-height: 150px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  /* A name, word or badge too long for the card breaks rather than reaching past its edge. */
-  overflow-wrap: anywhere;
-  transition:
-    box-shadow 0.2s,
-    border-color 0.2s;
-}
-.resource-card:hover {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
-  box-shadow: var(--shadow);
-}
-.resource-card h2 {
-  font-size: 0.9rem;
-}
-.resource-card p {
-  font-size: 0.79rem;
-  color: var(--muted);
-  margin-top: 7px;
-  line-height: 1.65;
-}
-.resource-card .resource-snippet {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
-  font-style: italic;
-}
 .card-meta {
   display: flex;
   gap: 8px;
@@ -1599,6 +1562,181 @@ pre.bounded {
   gap: 8px;
   position: relative;
   color: var(--muted);
+}
+/* A table's page takes the width its columns need. */
+.page-wide {
+  max-width: 1280px;
+}
+/* Memories and skills: an entry to a line, in Meka's order, its fields in columns shared down the
+   list as `meka memory list` prints them. A row opens its entry, pressed anywhere. */
+.resource-list {
+  container-type: inline-size;
+}
+.resource-table {
+  display: grid;
+  grid-template-columns: fit-content(32%) auto minmax(0, 1fr);
+  column-gap: 22px;
+  padding: 6px;
+  font-size: 0.8rem;
+}
+.resource-table[data-kind='memory'] {
+  grid-template-columns: fit-content(28%) auto auto auto fit-content(18%) minmax(0, 1fr);
+}
+.resource-table[data-kind='memory'][data-projects] {
+  grid-template-columns:
+    fit-content(26%) fit-content(12%) auto auto auto fit-content(16%)
+    minmax(0, 1fr);
+}
+.resource-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  position: relative;
+  min-height: 38px;
+  padding: 6px 10px;
+  color: var(--muted);
+}
+.resource-row > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.resource-row + .resource-row {
+  border-top: 1px solid var(--border);
+}
+.resource-head {
+  min-height: 32px;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+.resource-row:not(.resource-head):hover {
+  background: var(--surface);
+}
+.resource-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.resource-sort:hover,
+[aria-sort] > .resource-sort {
+  color: var(--text);
+}
+.resource-sort > svg {
+  flex-shrink: 0;
+}
+.resource-sort > svg[data-shown='false'] {
+  visibility: hidden;
+}
+.resource-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+}
+.resource-name .badge {
+  flex-shrink: 0;
+  margin: 0;
+}
+.resource-open {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.resource-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.resource-open:disabled {
+  cursor: default;
+}
+.resource-open:focus-visible {
+  outline: none;
+}
+:root:not([data-focus-input='pointer']) .resource-open:focus-visible::after {
+  outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+}
+.resource-description > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.resource-description > .resource-excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  margin-top: 2px;
+  white-space: pre-line;
+  font-style: italic;
+}
+/* The header names a column; a row's own words name a field only where there is none. */
+.resource-label {
+  display: none;
+}
+/* Narrower, a memory's age and tags give way to its description. */
+@container (max-width: 900px) {
+  .resource-wide {
+    display: none;
+  }
+  .resource-table[data-kind='memory'] {
+    grid-template-columns: fit-content(36%) auto auto minmax(0, 1fr);
+  }
+  .resource-table[data-kind='memory'][data-projects] {
+    grid-template-columns: fit-content(32%) fit-content(16%) auto auto minmax(0, 1fr);
+  }
+}
+/* Narrower still, an entry takes three lines: its name, where it stands, and its description. */
+@container (max-width: 600px) {
+  .resource-table {
+    display: block;
+  }
+  .resource-table .resource-head {
+    display: none;
+  }
+  .resource-head + .resource-row {
+    border-top: 0;
+  }
+  .resource-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+    padding-block: 8px;
+  }
+  .resource-name {
+    flex-basis: 100%;
+  }
+  .resource-label {
+    display: inline;
+  }
+  .resource-description {
+    flex-basis: 100%;
+  }
+  .resource-description > :first-child {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 .resource-filters {
   display: flex;
@@ -5377,12 +5515,6 @@ body:has(.settings-dialog[data-state='open']) .approval-tray {
 }
 .dialog-content > form + button {
   margin-top: 18px;
-}
-.resource-card h2 {
-  max-width: 100%;
-}
-.resource-card .card-meta {
-  padding-top: 16px;
 }
 .setting-row > div:first-child {
   min-width: 0;

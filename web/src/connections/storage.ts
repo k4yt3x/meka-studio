@@ -87,6 +87,29 @@ export function normalizeProviderOrder(value: unknown): ProviderOrder {
     profiles: names(object(value) ? value.profiles : undefined),
   };
 }
+/** The columns each of Memories and Skills sorts by. */
+export const RESOURCE_SORTS = {
+  memory: ['name', 'project', 'priority', 'load', 'recorded'],
+  skills: ['name', 'priority'],
+} as const;
+export type ResourceList = keyof typeof RESOURCE_SORTS;
+export interface ResourceSort {
+  column: string;
+  descending: boolean;
+}
+/** The column each list is sorted by, where one was chosen; Meka's order otherwise. */
+export type ResourceSorts = Partial<Record<ResourceList, ResourceSort>>;
+function normalizeResourceSorts(value: unknown): ResourceSorts {
+  const sorts: ResourceSorts = {};
+  if (!object(value)) return sorts;
+  for (const list of Object.keys(RESOURCE_SORTS) as ResourceList[]) {
+    const sort = value[list];
+    const columns: readonly string[] = RESOURCE_SORTS[list];
+    if (object(sort) && typeof sort.column === 'string' && columns.includes(sort.column))
+      sorts[list] = { column: sort.column, descending: sort.descending === true };
+  }
+  return sorts;
+}
 /**
  * The Meka this page reaches, through the Meka Studio that served it. There is one; `authority` is
  * the sign-in it is reached under, so a new sign-in starts its queries afresh.
@@ -144,6 +167,7 @@ export interface Settings {
   inAppNotifications: boolean;
   completionSound: boolean;
   providerOrder: ProviderOrder;
+  resourceSorts: ResourceSorts;
   /** This device saves mobile data: see `docs/usage.md`. */
   dataSaver: boolean;
   layout: LayoutPreferences;
@@ -254,6 +278,7 @@ const defaults = (): Settings => ({
   inAppNotifications: true,
   completionSound: true,
   providerOrder: { accounts: [], profiles: [] },
+  resourceSorts: {},
   dataSaver: false,
   layout: {
     sessionsCollapsed: false,
@@ -313,6 +338,7 @@ function normalizeSettings(value: unknown): Settings {
     inAppNotifications: value.inAppNotifications !== false,
     completionSound: value.completionSound !== false,
     providerOrder: normalizeProviderOrder(value.providerOrder),
+    resourceSorts: normalizeResourceSorts(value.resourceSorts),
     dataSaver: value.dataSaver === true,
     layout: normalizeLayout(object(value.layout) ? value.layout : {}),
   };
@@ -526,6 +552,13 @@ export class BrowserStorage {
   }
   providerOrder(order: ProviderOrder) {
     this.save({ ...this.readSettings(), providerOrder: normalizeProviderOrder(order) });
+  }
+  resourceSort(list: ResourceList, sort: ResourceSort | undefined) {
+    const settings = this.readSettings();
+    const resourceSorts = { ...settings.resourceSorts };
+    if (sort) resourceSorts[list] = sort;
+    else delete resourceSorts[list];
+    this.save({ ...settings, resourceSorts: normalizeResourceSorts(resourceSorts) });
   }
   dataSaver(dataSaver: boolean) {
     this.save({ ...this.readSettings(), dataSaver });

@@ -1,14 +1,22 @@
 import { useAction } from '../components/actions';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { Plus, Search, Trash2 } from 'lucide-react';
-import { useCan, useConnection, useResource, useRuntime } from '../connections/context';
+import { ArrowDown, ArrowUp, Plus, Search, Trash2 } from 'lucide-react';
+import {
+  useCan,
+  useConnection,
+  useResource,
+  useRuntime,
+  useSettings,
+} from '../connections/context';
 import { segment, type Schema } from '../api/client';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { ConfirmButton, Empty, ErrorNotice, Field, Json, Loading } from '../components/common';
 import { Markdown } from '../components/markdown';
 import { SwitchField } from '../components/ui/switch';
+import { ago } from '../components/time';
 import { projectNames, useProjects } from './projects-query';
+import { nextSort, sortEntries } from './resource-sort';
 type Kind = 'memory' | 'skills';
 /** Where Meka keeps each kind. */
 const routes: Record<Kind, string> = { memory: '/v1/memories', skills: '/v1/skills' };
@@ -74,6 +82,31 @@ export function ResourcesPage({ kind }: { kind: Kind }) {
           [item.name, item.description].join(' ').toLowerCase().includes(query.toLowerCase()),
         );
   const title = kind === 'memory' ? 'Memories' : 'Skills';
+  const sort = useSettings().resourceSorts[kind];
+  /** A column's heading, which sorts the list by it, the other way, then as Meka orders it. */
+  function heading(column: string, label: string, className?: string) {
+    const sorted = sort?.column === column ? sort : undefined;
+    const Arrow = sorted?.descending ? ArrowDown : ArrowUp;
+    return (
+      <span
+        className={className}
+        role="columnheader"
+        aria-sort={sorted ? (sorted.descending ? 'descending' : 'ascending') : undefined}
+      >
+        <button
+          type="button"
+          className="resource-sort"
+          onClick={() => runtime.storage.resourceSort(kind, nextSort(sort, column))}
+        >
+          {label}
+          {/* Kept in place unsorted, so a column does not widen as it is sorted. */}
+          <Arrow size={12} aria-hidden="true" data-shown={Boolean(sorted)} />
+        </button>
+      </span>
+    );
+  }
+  // Listed from every tier, each memory names its own.
+  const projectColumn = kind === 'memory' && tierFilter === undefined;
   function open(entry: Entry) {
     runtime.queries.removeQueries({
       queryKey: [connection?.id, connection?.authority, `${routes[kind]}/${segment(entry.name)}`],
@@ -116,7 +149,7 @@ export function ResourcesPage({ kind }: { kind: Kind }) {
     </ConfirmButton>
   );
   return (
-    <div className="page">
+    <div className="page page-wide">
       <header className="page-heading">
         <div>
           <h1>{title}</h1>
@@ -160,38 +193,80 @@ export function ResourcesPage({ kind }: { kind: Kind }) {
       </div>
       <ErrorNotice error={kind === 'memory' ? memories.error : skills.error} />
       {!list && (memories.isFetching || skills.isFetching) && <Loading fill />}
-      <div className="resource-grid">
-        {rows?.map((item) => (
-          <button
-            className="resource-card"
-            key={`${tier(item)}/${item.name}`}
-            onClick={() => open({ name: item.name, project: tier(item) })}
-            disabled={!canRead}
+      {rows && rows.length > 0 && (
+        <div className="resource-list">
+          <div
+            className="panel resource-table"
+            data-kind={kind}
+            data-projects={projectColumn || undefined}
+            role="table"
+            aria-label={title}
           >
-            <h2>{item.name}</h2>
-            <p>{item.description}</p>
-            {'excerpt' in item && item.excerpt && (
-              <p className="resource-snippet">{item.excerpt}</p>
-            )}
-            <div className="card-meta">
-              <span>Priority {item.priority}</span>
-              {tier(item) && <span className="badge">{tier(item)}</span>}
-              {'load' in item && item.load !== 'index' && (
-                <span className="badge">{loads[item.load] ?? item.load}</span>
-              )}
-              {expiredNames.has(`${tier(item)}/${item.name}`) && (
-                <span className="badge">Expired</span>
-              )}
-              {'tags' in item &&
-                item.tags.map((tag) => (
-                  <span className="tag" key={tag}>
-                    {tag}
+            <div className="resource-row resource-head" role="row">
+              {heading('name', 'Name')}
+              {projectColumn && heading('project', 'Project')}
+              {heading('priority', 'Priority')}
+              {kind === 'memory' && (
+                <>
+                  {heading('load', 'Load')}
+                  {heading('recorded', 'Recorded', 'resource-wide')}
+                  <span className="resource-wide" role="columnheader">
+                    Tags
                   </span>
-                ))}
+                </>
+              )}
+              <span role="columnheader">Description</span>
             </div>
-          </button>
-        ))}
-      </div>
+            {sortEntries(rows, sort).map((item) => {
+              const excerpt = 'excerpt' in item ? item.excerpt : undefined;
+              return (
+                <div className="resource-row" role="row" key={`${tier(item)}/${item.name}`}>
+                  <span className="resource-name" role="cell">
+                    <button
+                      type="button"
+                      className="resource-open"
+                      title={item.name}
+                      disabled={!canRead}
+                      onClick={() => open({ name: item.name, project: tier(item) })}
+                    >
+                      {item.name}
+                    </button>
+                    {expiredNames.has(`${tier(item)}/${item.name}`) && (
+                      <span className="badge">Expired</span>
+                    )}
+                  </span>
+                  {projectColumn && <span role="cell">{tier(item) || 'Global'}</span>}
+                  <span role="cell">
+                    <span className="resource-label">Priority </span>
+                    {item.priority}
+                  </span>
+                  {'load' in item && (
+                    <>
+                      <span role="cell">{loads[item.load] ?? item.load}</span>
+                      <span className="resource-wide" role="cell">
+                        <time
+                          dateTime={item.created_at}
+                          title={new Date(item.created_at).toLocaleString()}
+                        >
+                          {ago(item.created_at)}
+                        </time>
+                      </span>
+                      <span className="resource-wide" role="cell" title={item.tags.join(', ')}>
+                        {item.tags.join(', ')}
+                      </span>
+                    </>
+                  )}
+                  <span className="resource-description" role="cell" title={item.description}>
+                    <span>{item.description}</span>
+                    {/* Where a search found it, under what it is. */}
+                    {excerpt && <span className="resource-excerpt">{excerpt}</span>}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
       {kind === 'memory' && words && rows?.length === SEARCH_LIMIT && (
         <p className="muted small">Top {SEARCH_LIMIT} matches. Refine your search to find more.</p>
       )}

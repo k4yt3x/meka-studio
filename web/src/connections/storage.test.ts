@@ -271,6 +271,30 @@ it('keeps the session list’s groups folded for each connection, stable between
   expect(a.foldedGroups('meka-studio')).toEqual([]);
 });
 
+it('keeps how Memories and Skills are sorted, only by columns each has', () => {
+  const local = storage();
+  local.setItem(
+    'meka-studio:v1:settings',
+    JSON.stringify({
+      version: 1,
+      resourceSorts: {
+        memory: { column: 'load', descending: 'yes' },
+        skills: { column: 'load', descending: true },
+        sessions: { column: 'name', descending: false },
+      },
+    }),
+  );
+  const adapter = new BrowserStorage(local);
+  expect(adapter.getSnapshot().resourceSorts).toEqual({
+    memory: { column: 'load', descending: false },
+  });
+  adapter.resourceSort('skills', { column: 'priority', descending: true });
+  adapter.resourceSort('memory', undefined);
+  expect(new BrowserStorage(local).getSnapshot().resourceSorts).toEqual({
+    skills: { column: 'priority', descending: true },
+  });
+});
+
 it('keeps what each place has open, checked, the most recent places only', () => {
   const local = storage();
   const store = new BrowserStorage(local);

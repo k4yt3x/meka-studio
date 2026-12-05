@@ -7,13 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Memories** and **Skills** sort by the column whose heading is clicked.
+
 ### Changed
 
 - **Projects** lists each project on one line, with rename and remove in its menu.
-
-### Fixed
-
-- A memory or skill card breaks a long word or name instead of letting it run past its edge.
+- **Memories** and **Skills** list entries as a table, one line each, as `meka memory list` does.
 
 ## [0.49.1] - 2026-12-04
 
