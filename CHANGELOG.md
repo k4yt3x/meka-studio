@@ -7,14 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.50.0] - 2026-12-06
+
 ### Added
 
-- **Memories** and **Skills** sort by the column whose heading is clicked.
+- Memories and Skills sort by the column whose heading is clicked.
+- Hide a project from the sidebar on every device; the sidebar's … menu lists the hidden ones.
+- Collapse all and Expand all in the sidebar's … menu fold or unfold every group.
 
 ### Changed
 
-- **Projects** lists each project on one line, with rename and remove in its menu.
-- **Memories** and **Skills** list entries as a table, one line each, as `meka memory list` does.
+- The Projects page lists each project on one line, with rename and remove in its menu.
+- The Memories and Skills pages list entries as a table, one line each, as `meka memory list` does.
+- The sidebar lists as many sessions per project as fit, with Show more, not more on scroll.
+- The sidebar's search moves into the … menu beside New session; Ctrl+K still opens it.
+- A folded group in the sidebar still shows the session you have open.
 
 ## [0.49.1] - 2026-12-04
 
@@ -31,14 +38,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Breaking:** Meka Studio requires Meka 0.97.0 or newer.
-- **Export archive** is unavailable while a turn runs, as Meka exports only a session at rest.
+- Export archive is unavailable while a turn runs, as Meka exports only a session at rest.
 - A turn stopped because its client went away says so, whichever client was running it.
 
 ### Fixed
 
 - A notice in a reply lines its icon up with its text at every conversation font size.
 - A message refused while Meka shuts down, or while a required MCP server is down, says why.
-- **Fork session** on a sub-agent makes a copy under the same parent, where it failed.
+- Fork session on a sub-agent makes a copy under the same parent, where it failed.
 - With Meka 0.97.0, a session no longer keeps showing a turn as running after it ends.
 
 ## [0.48.0] - 2026-12-01
@@ -945,7 +952,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Light and dark themes, narrow layouts, and collapsible, resizable session panels.
 - Hosting at the root or a subpath, with GitHub Pages deployment on version tags.
 
-[Unreleased]: https://github.com/k4yt3x/meka-studio/compare/0.49.1...HEAD
+[Unreleased]: https://github.com/k4yt3x/meka-studio/compare/0.50.0...HEAD
+[0.50.0]: https://github.com/k4yt3x/meka-studio/compare/0.49.1...0.50.0
 [0.49.1]: https://github.com/k4yt3x/meka-studio/compare/0.49.0...0.49.1
 [0.49.0]: https://github.com/k4yt3x/meka-studio/compare/0.48.0...0.49.0
 [0.48.0]: https://github.com/k4yt3x/meka-studio/compare/0.47.0...0.48.0

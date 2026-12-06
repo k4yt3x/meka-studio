@@ -94,6 +94,8 @@ export function useNewConversation(onCreated: (id: string) => void) {
       pending.current = false;
       if (active()) setBusy(false);
     }
+    // A session started on a hidden project lists it with the others again.
+    runtime.storage.showProject(session.project);
     if (!active()) return;
     // Transfer the draft before navigating. A failed first turn stays in this session.
     runtime.storage.saveDraft(connection.id, session.id, message);

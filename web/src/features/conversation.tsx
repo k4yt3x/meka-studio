@@ -657,8 +657,10 @@ export function Conversation({ state }: { state: SessionState }) {
                   confirm={undefined}
                   onRun={() =>
                     run(async () => {
-                      const id = await controller?.branch(state.id, turn.next);
-                      if (id) location.hash = '/sessions/' + encodeURIComponent(id);
+                      const fork = await controller?.branch(state.id, turn.next);
+                      if (!fork) return;
+                      runtime.storage.showProject(fork.project);
+                      location.hash = '/sessions/' + encodeURIComponent(fork.id);
                     })
                   }
                 />
@@ -708,6 +710,7 @@ export function Conversation({ state }: { state: SessionState }) {
     resend,
     run,
     runningTurn,
+    runtime.storage,
     said,
     saved,
     savedSaysAfter,
@@ -2079,6 +2082,7 @@ function Composer({
   onAccepted: (submitted: string) => void;
 }) {
   const { controller, info } = useConnection();
+  const runtime = useRuntime();
   const canWrite = useCan('sessions:w');
   const options =
     useSyncExternalStore(controller?.subscribe ?? subscribeToNothing, () =>
@@ -2183,7 +2187,11 @@ function Composer({
     // A turn may start while a new project's dialog is open; Meka's refusal then says why, where
     // returning here would drop the pick without a word.
     if (!mutableSettings || project === state.session?.project) return;
-    void settingsAction.run(async () => controller?.patchSettings(state.id, { project }));
+    void settingsAction.run(async () => {
+      const session = await controller?.patchSettings(state.id, { project });
+      if (session) runtime.storage.showProject(session.project);
+      return session;
+    });
   }
   return (
     <MessageComposer

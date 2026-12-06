@@ -2247,7 +2247,7 @@ export class SessionController {
     }
   }
   /** A new session holding this one's conversation, as it stood before `turnId` when one is named. */
-  async branch(id: string, turnId?: string): Promise<string> {
+  async branch(id: string, turnId?: string): Promise<Schema['SessionResponse']> {
     const entry = this.editable(id);
     const etag = await this.shownConversation(entry);
     try {
@@ -2258,7 +2258,7 @@ export class SessionController {
         undefined,
         etag,
       );
-      return fork.id;
+      return fork;
     } catch (error) {
       if (error instanceof ApiError && error.status === 412) throw this.changed(entry);
       throw error;

@@ -11,6 +11,8 @@ export interface MenuItem {
   disabled?: boolean;
   title?: string | undefined;
   danger?: boolean;
+  /** Whether it acts in place, opening no dialog, so the menu's button takes the focus back. */
+  inPlace?: boolean;
 }
 
 /** A row's other actions, behind one button so a row stays a line. */
@@ -45,7 +47,7 @@ export function RowMenu({ label, items }: { label: string; items: MenuItem[] }) 
                 disabled={item.disabled ?? false}
                 title={item.title}
                 onSelect={() => {
-                  chosen.current = true;
+                  chosen.current = !item.inPlace;
                   if (trigger.current) item.onSelect(trigger.current);
                 }}
               >

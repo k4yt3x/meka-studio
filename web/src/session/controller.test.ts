@@ -867,7 +867,7 @@ it('branches by forking the shown conversation before a turn', async () => {
       async (_method, path) =>
         (path.endsWith('/fork') ? { ...f.session, id: 'copy' } : undefined) as never,
     );
-  expect(await f.controller.branch('s', 'next')).toBe('copy');
+  expect((await f.controller.branch('s', 'next')).id).toBe('copy');
   expect(mutate.mock.calls).toEqual([
     ['POST', '/v1/sessions/s/fork', { turn_id: 'next' }, undefined, 'tag'],
   ]);

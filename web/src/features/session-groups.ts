@@ -54,13 +54,64 @@ export function sessionGroups(
   return [...(pinned.length ? [PINNED] : []), ...named, ...(unprojected ? [UNPROJECTED] : [])];
 }
 
-/** How many sessions a group lists at first, and how many more each time more are asked for. */
-export const GROUP_FIRST = 10;
-export const GROUP_MORE = 40;
+/**
+ * The groups of projects hidden, apart from those listed, each in the order given. The pinned and
+ * those on none are no project's, so they are always listed.
+ */
+export function hideGroups(groups: readonly SessionGroup[], hidden: readonly string[]) {
+  const isHidden = (group: SessionGroup) =>
+    Boolean(group.project) && hidden.includes(group.project!);
+  return {
+    listed: groups.filter((group) => !isHidden(group)),
+    hidden: groups.filter(isHidden),
+  };
+}
+
+/** The groups folded once every group in `groups` is folded, or unfolded; the others stay so. */
+export function foldAll(folded: readonly string[], groups: readonly SessionGroup[], fold: boolean) {
+  const keys = groups.map((group) => group.key).filter((key) => key !== PINNED.key);
+  return fold ? [...new Set([...folded, ...keys])] : folded.filter((key) => !keys.includes(key));
+}
+
+/** The fewest sessions a group lists at first, and how many more each time more are asked for. */
+export const GROUP_FIRST = 5;
+export const GROUP_MORE = 10;
 /** Pins are kept at hand, so as many are listed as Meka gives at once. */
 export const PINNED_FIRST = 200;
-export function groupFirst(group: SessionGroup) {
-  return group.key === PINNED.key ? PINNED_FIRST : GROUP_FIRST;
+
+/** The room the session list fits its groups into, in pixels. */
+export interface ListRoom {
+  /** What it has to show them in. */
+  height: number;
+  /** A session's row, a group's heading and a group's Show more, each with the space it takes. */
+  row: number;
+  heading: number;
+  more: number;
+}
+
+/**
+ * How many sessions every group lists at first: the most, the same for each, that keeps the whole
+ * list within `room`, and never fewer than {@link GROUP_FIRST}. Each of `groups` is one shown, with
+ * how many sessions it holds, `Infinity` where more are known to be than were read, and whether it
+ * is folded, which leaves its heading alone; `fixed` is what the list holds besides, the pinned.
+ */
+export function fittingFirst(
+  groups: readonly { count: number; folded: boolean }[],
+  fixed: number,
+  room: ListRoom,
+) {
+  const open = groups.filter((group) => !group.folded);
+  const used = (first: number) =>
+    open.reduce(
+      (sum, { count }) => sum + Math.min(count, first) * room.row + (count > first ? room.more : 0),
+      fixed + groups.length * room.heading,
+    );
+  let first = Math.min(
+    Math.max(0, ...open.map((group) => group.count)),
+    Math.floor(room.height / room.row),
+  );
+  for (; first > GROUP_FIRST; first--) if (used(first) <= room.height) return first;
+  return GROUP_FIRST;
 }
 
 export interface GroupPage {
@@ -69,17 +120,17 @@ export interface GroupPage {
   cursor: string | undefined;
 }
 
-/** Up to `limit` sessions of `group`, newest first as Meka orders them, from `cursor` on. */
+/** Up to `limit` sessions of `group`, newest first as Meka orders them. */
 export async function readGroup(
   api: ApiClient,
   group: SessionGroup,
   limit: number,
-  cursor?: string,
   signal?: AbortSignal,
 ): Promise<GroupPage> {
   const filter =
     group.project === undefined ? { pinned: true } : { project: group.project, pinned: false };
   const sessions: GroupPage['sessions'] = [];
+  let cursor: string | undefined;
   // Meka gives at most 200 at once.
   do {
     const page = await api.get<Schema['ListSessionsResponse']>(
@@ -93,39 +144,29 @@ export async function readGroup(
   return { sessions, cursor };
 }
 
-export function sessionGroupKey(
-  connection: Connection | undefined,
-  group: SessionGroup,
-  limit: number,
-) {
-  return [
-    connection?.id,
-    connection?.authority,
-    'session-list',
-    'group',
-    group.key,
-    limit,
-  ] as const;
+export function sessionGroupKey(connection: Connection | undefined, group: SessionGroup) {
+  return [connection?.id, connection?.authority, 'session-list', 'group', group.key] as const;
 }
 
 /**
  * The first `limit` sessions of `group`. Keyed under the session list, so the server feed's changes
- * read it again with the list.
+ * read it again with the list, and not by `limit`, so a group asked for another number keeps what
+ * it shows until it is read again.
  */
 export function sessionGroupQuery(
   api: ApiClient | undefined,
   connection: Connection | undefined,
   group: SessionGroup,
   limit: number,
+  enabled: boolean,
 ) {
   return queryOptions({
-    queryKey: sessionGroupKey(connection, group, limit),
+    queryKey: sessionGroupKey(connection, group),
     queryFn: ({ signal }) => {
       if (!api) throw new Error('Connect first.');
-      return readGroup(api, group, limit, undefined, signal);
+      return readGroup(api, group, limit, signal);
     },
-    enabled: Boolean(api),
-    // What more was asked for is put in place as read, rather than read again.
+    enabled: Boolean(api) && enabled,
     staleTime: 10_000,
     // Meka's server feed says when to read it again; this only covers a feed that is down.
     refetchInterval: 300_000,

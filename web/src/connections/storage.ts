@@ -131,6 +131,7 @@ export const PORTABLE_PREFERENCES = [
   'inAppNotifications',
   'completionSound',
   'providerOrder',
+  'hiddenProjects',
 ] as const;
 export type PortablePreferences = Pick<Settings, (typeof PORTABLE_PREFERENCES)[number]>;
 export interface Settings {
@@ -167,6 +168,8 @@ export interface Settings {
   inAppNotifications: boolean;
   completionSound: boolean;
   providerOrder: ProviderOrder;
+  /** The projects hidden: the session list lists them apart from the others, once asked to. */
+  hiddenProjects: readonly string[];
   resourceSorts: ResourceSorts;
   /** This device saves mobile data: see `docs/usage.md`. */
   dataSaver: boolean;
@@ -278,6 +281,7 @@ const defaults = (): Settings => ({
   inAppNotifications: true,
   completionSound: true,
   providerOrder: { accounts: [], profiles: [] },
+  hiddenProjects: [],
   resourceSorts: {},
   dataSaver: false,
   layout: {
@@ -316,6 +320,11 @@ function normalizeLayout(layout: Record<string, unknown>): LayoutPreferences {
     ...(conversationWidth !== undefined ? { conversationWidth } : {}),
   };
 }
+/** As many as Meka Studio's 16 KiB of shared preferences holds with names of a usual length. */
+const HIDDEN_PROJECT_LIMIT = 200;
+function normalizeHiddenProjects(value: unknown): readonly string[] {
+  return [...new Set(strings(value).filter(Boolean))].slice(0, HIDDEN_PROJECT_LIMIT);
+}
 function normalizeSettings(value: unknown): Settings {
   if (!object(value) || value.version !== 1) return defaults();
   return {
@@ -338,6 +347,7 @@ function normalizeSettings(value: unknown): Settings {
     inAppNotifications: value.inAppNotifications !== false,
     completionSound: value.completionSound !== false,
     providerOrder: normalizeProviderOrder(value.providerOrder),
+    hiddenProjects: normalizeHiddenProjects(value.hiddenProjects),
     resourceSorts: normalizeResourceSorts(value.resourceSorts),
     dataSaver: value.dataSaver === true,
     layout: normalizeLayout(object(value.layout) ? value.layout : {}),
@@ -552,6 +562,24 @@ export class BrowserStorage {
   }
   providerOrder(order: ProviderOrder) {
     this.save({ ...this.readSettings(), providerOrder: normalizeProviderOrder(order) });
+  }
+  /** Hides `project`, letting go of the hidden not among `known`. */
+  hideProject(project: string, known: readonly string[]) {
+    const settings = this.readSettings();
+    const hiddenProjects = settings.hiddenProjects.filter((name) => known.includes(name));
+    this.save({
+      ...settings,
+      hiddenProjects: normalizeHiddenProjects([...hiddenProjects, project]),
+    });
+  }
+  /** Lists `project` with the others in the session list again, where it was hidden. */
+  showProject(project: string) {
+    const settings = this.readSettings();
+    if (!settings.hiddenProjects.includes(project)) return;
+    this.save({
+      ...settings,
+      hiddenProjects: settings.hiddenProjects.filter((name) => name !== project),
+    });
   }
   resourceSort(list: ResourceList, sort: ResourceSort | undefined) {
     const settings = this.readSettings();

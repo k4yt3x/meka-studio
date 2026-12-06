@@ -57,3 +57,14 @@ export function foldTree<T extends { session: SessionLink; depth: number }>(
     return true;
   });
 }
+
+/** The top-level row of session `id`, with the rows beneath it; none where it is not one. */
+export function subtreeOf<T extends { session: SessionLink; depth: number }>(
+  rows: T[],
+  id: string,
+) {
+  const start = rows.findIndex(({ session, depth }) => depth === 0 && session.id === id);
+  if (start < 0) return [];
+  const end = rows.findIndex((row, index) => index > start && row.depth === 0);
+  return rows.slice(start, end < 0 ? undefined : end);
+}

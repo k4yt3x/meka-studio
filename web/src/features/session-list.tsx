@@ -1,8 +1,14 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useInfiniteQuery, useQueries, useQuery, type InfiniteData } from '@tanstack/react-query';
-import { Import, PanelLeftClose, Plus, Search, X } from 'lucide-react';
+import { ChevronLeft, Import, PanelLeftClose, Plus, Search, X } from 'lucide-react';
 import { sessionPath, type Schema } from '../api/client';
-import { useCan, useConnection, useResource, useRuntime } from '../connections/context';
+import {
+  useCan,
+  useConnection,
+  useResource,
+  useRuntime,
+  useSettings,
+} from '../connections/context';
 import { sameFields, subagentsQuery, useSessionSelector } from '../session/hooks';
 import { isSessionRunning, type SessionState } from '../session/controller';
 import {
@@ -18,23 +24,26 @@ import { Button } from '../components/ui/button';
 import { AccountMenu } from '../components/account-menu';
 import { MekaLogo } from '../components/layout';
 import { SessionListItem, type PinFocus } from './session-list-item';
-import { foldTree, sessionTree } from './session-tree';
+import { foldTree, sessionTree, subtreeOf } from './session-tree';
 import { useProjects } from './projects-query';
-import { SessionGroupHeading } from './session-group-heading';
+import { SessionGroupHeading, SessionListMenu } from './session-group-heading';
 import {
+  GROUP_FIRST,
   GROUP_MORE,
   PINNED,
+  PINNED_FIRST,
   UNPROJECTED,
-  groupFirst,
+  fittingFirst,
+  foldAll,
   groupName,
   groupOf,
+  hideGroups,
   projectGroup,
-  readGroup,
   sessionGroupKey,
   sessionGroupQuery,
   sessionGroups,
   useFoldedGroups,
-  type GroupPage,
+  type ListRoom,
   type SessionGroup,
 } from './session-groups';
 import { SIDEBAR_PAGES, type SidebarPage } from './sidebar-pages';
@@ -53,9 +62,43 @@ function rowOf(state: SessionState) {
 }
 type LiveRow = ReturnType<typeof rowOf>;
 
+/**
+ * What the session list's menu, which switches between the sessions and the hidden projects, is
+ * known by where it is to take the focus.
+ */
+const LIST_MENU = 'menu';
+
 // Outside the component, as the React Compiler takes this address change for one made in render.
 function showSession(id: string) {
   location.hash = '/sessions/' + encodeURIComponent(id);
+}
+
+/** A session's row, a group's heading and Show more, in pixels, until the list shows them. */
+const ROW = 41;
+const HEADING = 38;
+const MORE = 32;
+
+/** The room `list` has for its groups, by the rows it shows, else as `before` measured them. */
+function measureRoom(list: HTMLElement, before: ListRoom | undefined): ListRoom {
+  const pitch = (selector: string, otherwise: number) => {
+    const node = list.querySelector<HTMLElement>(selector);
+    const height = node?.getBoundingClientRect().height;
+    // Hidden, a row has no height to go by.
+    if (!node || !height) return otherwise;
+    const { marginTop, marginBottom } = getComputedStyle(node);
+    return height + parseFloat(marginTop) + parseFloat(marginBottom);
+  };
+  const { paddingTop, paddingBottom } = getComputedStyle(list);
+  return {
+    height: list.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom),
+    row: pitch('.session-list-entry', before?.row ?? ROW),
+    // A heading after rows has space above it that one after another heading has not.
+    heading: pitch(
+      '.session-list-entry + .session-group-heading',
+      pitch('.session-group-heading', before?.heading ?? HEADING),
+    ),
+    more: pitch('.session-group-more', before?.more ?? MORE),
+  };
 }
 
 /**
@@ -118,7 +161,6 @@ export function SessionList({
   );
   const action = useAction();
   const sessionItems = useRef<HTMLDivElement>(null);
-  const searchToggle = useRef<HTMLButtonElement>(null);
   // The sessions whose sub-agents were shown from their row; every other session's stay hidden.
   const [folds, setFolds] = useState<ReadonlySet<string>>(() => new Set());
   const [search, setSearch] = useState('');
@@ -133,6 +175,8 @@ export function SessionList({
   function closeSearch() {
     setSearch('');
     onSearchOpen(false);
+    // The menu it was opened from takes the focus the search held.
+    setHeadingFocus(LIST_MENU);
   }
   const waiting = searching && query !== debounced;
   const list = useInfiniteQuery({
@@ -175,9 +219,25 @@ export function SessionList({
   const onProjects = (projects.data?.projects ?? []).filter((project) => project.sessions > 0);
   const grouped = !searching && onProjects.length > 0;
   const folded = useFoldedGroups();
-  // How many sessions each group was asked to list.
+  const { hiddenProjects } = useSettings();
+  // Whether the list is of the hidden projects, in place of the sessions; there, a group is open
+  // only once opened, so many hidden at once read as a short list.
+  const [hiddenView, setHiddenView] = useState(false);
+  const [openHidden, setOpenHidden] = useState<ReadonlySet<string>>(() => new Set());
+  // The room the list has, once measured, and how many sessions every group lists at first, as
+  // many as fit it.
+  const [room, setRoom] = useState<ListRoom>();
+  const [first, setFirst] = useState(GROUP_FIRST);
+  // How many sessions each group was asked to list, past what it lists at first.
   const [asked, setAsked] = useState<Readonly<Record<string, number>>>({});
-  const limit = (group: SessionGroup) => asked[group.key] ?? groupFirst(group);
+  const base = (group: SessionGroup) => (group.key === PINNED.key ? PINNED_FIRST : first);
+  const limit = (group: SessionGroup) => Math.max(asked[group.key] ?? 0, base(group));
+  /** Has `keys`' groups list as many sessions as at first. */
+  function forgetAsked(keys: readonly string[]) {
+    setAsked((asked) =>
+      Object.fromEntries(Object.entries(asked).filter(([key]) => !keys.includes(key))),
+    );
+  }
   // The pinned are read always, and those on none even folded, to know whether there are any; a
   // project's only while it is shown, as Meka counts its sessions.
   const read = grouped
@@ -186,56 +246,74 @@ export function SessionList({
         UNPROJECTED,
         ...onProjects
           .map((project) => projectGroup(project.name))
-          .filter((group) => !folded.includes(group.key)),
+          .filter((group) =>
+            hiddenProjects.includes(group.project!)
+              ? hiddenView && openHidden.has(group.key)
+              : !hiddenView && !folded.includes(group.key),
+          ),
       ]
     : [];
   const groupReads = useQueries({
-    queries: read.map((group) => sessionGroupQuery(api, connection, group, limit(group))),
+    queries: read.map((group) =>
+      // The pinned are listed whatever the room; the others wait to know it.
+      sessionGroupQuery(api, connection, group, limit(group), group === PINNED || Boolean(room)),
+    ),
   });
   const reads = new Map(read.map((group, index) => [group.key, groupReads[index]]));
-  const groups = grouped
+  const allGroups = grouped
     ? sessionGroups(
         onProjects,
         reads.get(PINNED.key)?.data?.sessions ?? [],
         Boolean(reads.get(UNPROJECTED.key)?.data?.sessions.length),
       ).filter((group) => reads.get(group.key)?.data?.sessions.length !== 0)
     : [];
-  // More of a group are read on from where it ends as that nears the view, and listed once they
-  // come; a read that fails leaves the group as it was until it is read again or asked again.
-  const [readingMore, setReadingMore] = useState<ReadonlySet<string>>(() => new Set());
-  // Why a group's last read of more failed, which stands only while the group is as it was read
-  // when that began.
-  const [moreErrors, setMoreErrors] = useState<
-    ReadonlyMap<string, { error: unknown; readAt: number | undefined }>
-  >(() => new Map());
-  function showMore(group: SessionGroup, page: GroupPage) {
-    const { key } = group;
-    if (!api || !page.cursor || readingMore.has(key)) return;
-    setReadingMore((reading) => new Set(reading).add(key));
-    const current = sessionGroupKey(connection, group, limit(group));
-    const readAt = runtime.queries.getQueryState(current)?.dataUpdatedAt;
-    void readGroup(api, group, GROUP_MORE, page.cursor)
-      .then((rest) => {
-        const had = new Set(page.sessions.map((session) => session.id));
-        const next = sessionGroupKey(connection, group, limit(group) + GROUP_MORE);
-        runtime.queries.setQueryData<GroupPage>(next, {
-          sessions: [...page.sessions, ...rest.sessions.filter((session) => !had.has(session.id))],
-          cursor: rest.cursor,
-        });
-        // Should the group have changed while the rest were read, what came before may have
-        // moved, so all of it is read again.
-        const now = runtime.queries.getQueryState(current);
-        if (now?.isInvalidated || now?.dataUpdatedAt !== readAt)
-          void runtime.queries.invalidateQueries({ queryKey: next, exact: true });
-        setAsked((asked) => ({ ...asked, [key]: limit(group) + GROUP_MORE }));
-      })
-      .catch((error: unknown) =>
-        setMoreErrors((errors) => new Map(errors).set(key, { error, readAt })),
-      )
-      .finally(() =>
-        setReadingMore((reading) => new Set([...reading].filter((each) => each !== key))),
-      );
-  }
+  const { listed: groups, hidden: hiddenGroups } = hideGroups(allGroups, hiddenProjects);
+  // With none left hidden, the list is of the sessions again.
+  if (hiddenView && grouped && !hiddenGroups.length) setHiddenView(false);
+  const viewingHidden = hiddenView && grouped;
+  const shownGroups = viewingHidden ? hiddenGroups : groups;
+  const isFolded = (key: string) => (viewingHidden ? !openHidden.has(key) : folded.includes(key));
+  // As many sessions as fit, every group showing the same number, which changes with the room and
+  // what the groups hold.
+  const pinnedRows = viewingHidden ? 0 : (reads.get(PINNED.key)?.data?.sessions.length ?? 0);
+  const fitting =
+    room && grouped
+      ? fittingFirst(
+          shownGroups
+            .filter((group) => group.key !== PINNED.key)
+            .map((group) => {
+              const page = reads.get(group.key)?.data;
+              return {
+                // Those on none Meka does not count, so they count as read, and as many as there is
+                // room for until they are.
+                count: group.count ?? (page && !page.cursor ? page.sessions.length : Infinity),
+                folded: isFolded(group.key),
+              };
+            }),
+          pinnedRows * room.row + (pinnedRows ? room.more : 0),
+          room,
+        )
+      : first;
+  if (fitting !== first) setFirst(fitting);
+  // A group asked for more than it has read, where Meka has more, is read again for them, once for
+  // each number asked of what it had read, so a read that fails waits to be asked again or tried
+  // again.
+  const readFor = useRef(new Map<string, { wanted: number; had: number }>());
+  useEffect(() => {
+    for (const [index, group] of read.entries()) {
+      const query = groupReads[index];
+      const page = query?.data;
+      const wanted = limit(group);
+      if (!query || !page?.cursor || page.sessions.length >= wanted || query.isFetching) continue;
+      const tried = readFor.current.get(group.key);
+      if (tried?.wanted === wanted && tried.had === query.dataUpdatedAt) continue;
+      readFor.current.set(group.key, { wanted, had: query.dataUpdatedAt });
+      void runtime.queries.refetchQueries({
+        queryKey: sessionGroupKey(connection, group),
+        exact: true,
+      });
+    }
+  });
   // Grouped, the ungrouped list is read for its first page only, so pages read before are let go.
   const listPages = list.data?.pages.length ?? 0;
   useEffect(() => {
@@ -248,20 +326,44 @@ export function SessionList({
           data && { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) },
       );
   }, [grouped, listPages, runtime.queries, connection?.id, authority]);
-  function foldGroup(group: SessionGroup) {
+  function saveFolded(next: readonly string[]) {
     if (!connection) return;
     // A project since renamed or removed is let go.
     const known = new Set([
       UNPROJECTED.key,
       ...(projects.data?.projects ?? []).map((project) => projectGroup(project.name).key),
     ]);
-    const next = folded.includes(group.key)
-      ? folded.filter((key) => key !== group.key)
-      : [...folded, group.key];
     runtime.storage.saveFoldedGroups(
       connection.id,
       next.filter((key) => known.has(key)),
     );
+  }
+  // Folded, a group lists as many as at first once unfolded again.
+  function foldGroup(group: SessionGroup) {
+    const { key } = group;
+    if (!isFolded(key)) forgetAsked([key]);
+    if (viewingHidden) {
+      const next = new Set(openHidden);
+      if (!next.delete(key)) next.add(key);
+      setOpenHidden(next);
+    } else saveFolded(isFolded(key) ? folded.filter((each) => each !== key) : [...folded, key]);
+  }
+  const anyUnfolded = shownGroups.some((group) => group.key !== PINNED.key && !isFolded(group.key));
+  function foldEvery() {
+    if (viewingHidden)
+      setOpenHidden(new Set(anyUnfolded ? [] : hiddenGroups.map((group) => group.key)));
+    else saveFolded(foldAll(folded, groups, anyUnfolded));
+    if (anyUnfolded) setAsked({});
+  }
+  function hideProject(project: string) {
+    if (hiddenProjects.includes(project)) runtime.storage.showProject(project);
+    else
+      runtime.storage.hideProject(
+        project,
+        (projects.data?.projects ?? []).map((each) => each.name),
+      );
+    // Its heading leaves the list, and the menu that switches lists takes the focus it held.
+    setHeadingFocus(LIST_MENU);
   }
   const unfolded = (id: string) => folds.has(id);
   const spawners = searching ? [] : [...folds];
@@ -282,30 +384,57 @@ export function SessionList({
             listed.set(child.id, child);
     return [...listed.values()];
   }
+  // The open session, which shows in its group though past the sessions the group lists.
+  const opened = selectedId ? sessions.find((row) => row.id === selectedId) : undefined;
+  const openRoot =
+    opened?.session && !opened.session.parent_id && !opened.deleting ? opened.session : undefined;
+  // The list shown is the one the open session is in, once for each session opened: a hidden
+  // project's lists the hidden projects with its own open, and any other the sessions. A
+  // sub-agent is in the list its parent's row is, which it was opened from.
+  const [revealed, setRevealed] = useState<string>();
+  if (openRoot && revealed !== openRoot.id) {
+    setRevealed(openRoot.id);
+    if (hiddenProjects.includes(openRoot.project) && groupOf(openRoot) !== PINNED.key) {
+      setHiddenView(true);
+      setOpenHidden(new Set(openHidden).add(projectGroup(openRoot.project).key));
+    } else if (hiddenView) setHiddenView(false);
+  }
   // A session moving between groups can be in two until both are read again; it shows in the first.
   const taken = new Set<string>();
   const listed = list.data?.pages.flatMap((page) => page.sessions) ?? [];
   // The pinned stand apart at the top, a line between them and the rest, whether or not the rest
   // are grouped; ungrouped, they are the first Meka lists.
   const pinnedApart = !grouped && !searching && listed.some((row) => row.pinned_at);
-  const sections = (grouped ? groups : pinnedApart ? [PINNED, undefined] : [undefined]).map(
+  const sections = (grouped ? shownGroups : pinnedApart ? [PINNED, undefined] : [undefined]).map(
     (group) => {
       const rows = group
         ? grouped
-          ? (reads.get(group.key)?.data?.sessions ?? [])
+          ? (reads.get(group.key)?.data?.sessions.slice(0, limit(group)) ?? [])
           : listed.filter((row) => row.pinned_at)
         : searching
           ? (matches.data?.sessions ?? [])
           : listed;
       const own = rows.filter((row) => !taken.has(row.id));
+      if (
+        grouped &&
+        group &&
+        openRoot &&
+        groupOf(openRoot) === group.key &&
+        !taken.has(openRoot.id) &&
+        !own.some((row) => row.id === openRoot.id)
+      )
+        own.push(openRoot);
       for (const row of own) taken.add(row.id);
       const items = withSubagents(own);
-      const shown = !group || group.key === PINNED.key || !folded.includes(group.key);
-      const entries = !shown
-        ? []
-        : searching
-          ? items.map((session) => ({ session, depth: 0, branches: [] }))
-          : foldTree(sessionTree(items), unfolded);
+      const shown = !group || group.key === PINNED.key || !isFolded(group.key);
+      const tree = searching ? [] : sessionTree(items);
+      const entries = searching
+        ? items.map((session) => ({ session, depth: 0, branches: [] }))
+        : foldTree(
+            // Folded, a group still shows the open session, so where it is stays in sight.
+            shown ? tree : openRoot ? subtreeOf(tree, openRoot.id) : [],
+            unfolded,
+          );
       return { group, shown, items, entries };
     },
   );
@@ -316,21 +445,62 @@ export function SessionList({
   const [pinFocus, setPinFocus] = useState<PinFocus & { id: string }>();
   const [headingFocus, setHeadingFocus] = useState<string>();
   const movedTo = pinFocus?.moved && groupOf(pinFocus.moved);
+  // A row that moves into the other list leaves focus to the way to that list.
+  const movedOut =
+    grouped &&
+    movedTo !== undefined &&
+    viewingHidden !== hiddenGroups.some((group) => group.key === movedTo);
   if (
     pinFocus &&
     movedTo &&
-    folded.includes(movedTo) &&
+    (movedOut || isFolded(movedTo)) &&
     !entries.some(({ session }) => session.id === pinFocus.id)
   ) {
     setPinFocus(undefined);
     // Only a heading that is there takes focus; a group with no rows to show has none.
-    setHeadingFocus(groups.some((group) => group.key === movedTo) ? movedTo : undefined);
+    setHeadingFocus(
+      movedOut
+        ? LIST_MENU
+        : shownGroups.some((group) => group.key === movedTo)
+          ? movedTo
+          : undefined,
+    );
   }
   function fold(id: string) {
     const next = new Set(folds);
     if (!next.delete(id)) next.add(id);
     setFolds(next);
   }
+  // The room the list has, measured as its size changes, and once it settles while it keeps changing,
+  // and as its rows first show, which it is measured by.
+  const hasRows = entries.length > 0;
+  useEffect(() => {
+    const list = sessionItems.current;
+    if (!list) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const measure = () =>
+      setRoom((room) => {
+        const next = measureRoom(list, room);
+        return room && sameFields(room, next) ? room : next;
+      });
+    // Measured at once, whether or not it shows, as not every browser tells the size of a list
+    // that does not, so its groups are read either way.
+    const now = setTimeout(measure);
+    let observed = false;
+    const observer = new ResizeObserver(() => {
+      clearTimeout(timer);
+      if (observed) timer = setTimeout(measure, 150);
+      observed = true;
+    });
+    observer.observe(list);
+    const row = list.querySelector('.session-list-entry');
+    if (row) observer.observe(row);
+    return () => {
+      observer.disconnect();
+      clearTimeout(now);
+      clearTimeout(timer);
+    };
+  }, [hasRows]);
   const state = (id: string) => sessions.find((s) => s.id === id);
   const record = selectedId
     ? (state(selectedId)?.session ?? items.find((item) => item.id === selectedId))
@@ -425,6 +595,7 @@ export function SessionList({
       attention.set(key, mostUrgent([attention.get(key) ?? 'read', status]));
     }
   }
+  const hiddenStatus = mostUrgent(hiddenGroups.map((group) => attention.get(group.key) ?? 'read'));
   // A choice is kept only while its session is listed, so the sub-agents of one hidden beneath a
   // folded session, or of one no longer listed, stop being read, and one listed again starts over.
   // Every group shown is waited for, so one still being read keeps its rows' choices.
@@ -453,6 +624,124 @@ export function SessionList({
     } else document.getElementById('main-content')?.focus({ preventScroll: true });
     showSession(next);
     onOpen();
+  }
+  /** The heading and rows of `sections[at]`, with what reads on in its group. */
+  function renderSection(at: number) {
+    const { group, shown, entries: rows } = sections[at]!;
+    const rendered: ReactNode[] = [];
+    const groupRead = group && shown ? reads.get(group.key) : undefined;
+    // The pinned need no heading: a line parts them from the rest.
+    if (group && group.key !== PINNED.key) {
+      const { project } = group;
+      rendered.push(
+        <SessionGroupHeading
+          key={'group:' + group.key}
+          group={group}
+          folded={!shown}
+          status={attention.get(group.key) ?? 'read'}
+          onFold={() => foldGroup(group)}
+          onCreate={onCreate}
+          hidden={Boolean(project && hiddenProjects.includes(project))}
+          onHide={() => project && hideProject(project)}
+          takeFocus={headingFocus === group.key}
+          onFocusTaken={() => setHeadingFocus(undefined)}
+        />,
+      );
+      if (project && groupRead?.error)
+        rendered.push(<ErrorNotice key={'error:' + group.key} error={groupRead.error} />);
+      if (groupRead?.isPending) rendered.push(<Loading key={'loading:' + group.key} />);
+    }
+    for (const [index, { session: listed, depth, branches }] of rows.entries()) {
+      const unfoldedRow = unfolded(listed.id);
+      const { item, running, status } = statusOf(listed);
+      rendered.push(
+        <SessionListItem
+          key={item.id}
+          session={item}
+          depth={depth}
+          branches={branches}
+          selected={item.id === selectedId}
+          onOpen={onOpen}
+          excerpt={'excerpt' in item && typeof item.excerpt === 'string' ? item.excerpt : undefined}
+          project={searching ? item.project : undefined}
+          pinFocus={pinFocus?.id === item.id ? pinFocus.pinned : undefined}
+          onPinFocus={(focus) => setPinFocus(focus && { ...focus, id: item.id })}
+          running={running}
+          subagents={
+            searching
+              ? undefined
+              : {
+                  shown: unfoldedRow,
+                  loading: unfoldedRow && Boolean(spawned.get(item.id)?.isPending),
+                  found: (rows[index + 1]?.depth ?? 0) > depth,
+                  onToggle: () => fold(item.id),
+                }
+          }
+          status={status}
+        />,
+      );
+    }
+    const page = groupRead?.data;
+    if (group && groupRead && page) {
+      const { key } = group;
+      const name = groupName(group);
+      const wanted = limit(group);
+      const count = Math.min(page.sessions.length, wanted);
+      const waits = groupRead.isFetching;
+      // A read for more that failed is tried again from here, rather than by itself.
+      const retry = !waits && Boolean(groupRead.error) && page.sessions.length < wanted;
+      // Listing more than it does at first, a group can go back to that, however many it was asked
+      // for.
+      const fewer = count > base(group);
+      const more = (page.sessions.length > wanted || Boolean(page.cursor)) && (
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={`${retry ? 'Try again' : 'Show more'}: ${name}`}
+          // Kept, not disabled, while it waits, so the keyboard stays on it.
+          aria-disabled={waits || undefined}
+          aria-busy={(waits && page.sessions.length < wanted) || undefined}
+          onClick={() => {
+            if (waits) return;
+            if (retry) {
+              readFor.current.delete(key);
+              void groupRead.refetch();
+            } else setAsked((asked) => ({ ...asked, [key]: wanted + GROUP_MORE }));
+          }}
+        >
+          {retry ? 'Try again' : 'Show more'}
+        </Button>
+      );
+      const less = fewer && (
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-label={`Show less: ${name}`}
+          onClick={() => {
+            forgetAsked([key]);
+            // Where it goes with the rows it showed, its group's heading takes the focus.
+            setHeadingFocus(key);
+          }}
+        >
+          Show less
+        </Button>
+      );
+      // Once there are no more, Show less takes the first place, and with it Show more's focus.
+      if (more || less)
+        rendered.push(
+          <div key={'more:' + key} className="session-group-more">
+            {more || less}
+            {more && less}
+          </div>,
+        );
+    }
+    if (
+      group?.key === PINNED.key &&
+      rows.length &&
+      sections.slice(at + 1).some((next) => next.group || next.entries.length)
+    )
+      rendered.push(<hr key="pinned-end" className="session-pinned-end" />);
+    return rendered;
   }
   useShortcut('previousSession', () => moveSession(-1), !pending && !error);
   useShortcut('nextSession', () => moveSession(1), !pending && !error);
@@ -492,21 +781,53 @@ export function SessionList({
         )}
       </nav>
       <div className="sidebar-heading">
-        <h2>Sessions</h2>
+        <h2>
+          {viewingHidden ? (
+            <button
+              type="button"
+              className="session-hidden-back"
+              aria-label="Hidden projects: back to sessions"
+              title="Back to sessions"
+              onClick={() => {
+                setHiddenView(false);
+                // The menu that switched lists takes the focus the heading held.
+                setHeadingFocus(LIST_MENU);
+              }}
+            >
+              <ChevronLeft size={12} strokeWidth={2.5} aria-hidden="true" />
+              Hidden
+            </button>
+          ) : (
+            'Sessions'
+          )}
+        </h2>
         <div className="session-list-actions">
-          <Button
-            ref={searchToggle}
-            variant="ghost"
-            size="icon"
-            aria-label="Search sessions"
-            title={`Search sessions (${shortcutHint('searchSessions')})`}
-            aria-keyshortcuts={shortcutAttribute('searchSessions')}
-            aria-expanded={searchOpen}
-            aria-controls="session-search"
-            onClick={() => (searchOpen ? closeSearch() : onSearchOpen(true))}
-          >
-            <Search size={16} />
-          </Button>
+          <SessionListMenu
+            fold={
+              shownGroups.some((group) => group.key !== PINNED.key)
+                ? anyUnfolded
+                  ? 'collapse'
+                  : 'expand'
+                : undefined
+            }
+            onFold={foldEvery}
+            hidden={
+              grouped && hiddenGroups.length > 0
+                ? {
+                    count: hiddenGroups.length,
+                    shown: viewingHidden,
+                    status: hiddenStatus,
+                    onChange: setHiddenView,
+                  }
+                : undefined
+            }
+            onSearch={() => {
+              onSearchOpen(true);
+              searchInput.current?.focus();
+            }}
+            takeFocus={headingFocus === LIST_MENU}
+            onFocusTaken={() => setHeadingFocus(undefined)}
+          />
           <Button
             variant="ghost"
             size="icon"
@@ -521,7 +842,7 @@ export function SessionList({
         </div>
       </div>
       {searchOpen && (
-        <div id="session-search" className="session-search">
+        <div className="session-search">
           <Search size={15} aria-hidden="true" />
           <input
             ref={searchInput}
@@ -533,120 +854,19 @@ export function SessionList({
             onKeyDown={(event) => {
               if (event.key !== 'Escape') return;
               closeSearch();
-              searchToggle.current?.focus();
             }}
           />
-          {search && (
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Clear search"
-              onClick={(event) => {
-                setSearch('');
-                event.currentTarget.parentElement?.querySelector('input')?.focus();
-              }}
-            >
-              <X size={14} />
-            </Button>
-          )}
+          <Button variant="ghost" size="icon" aria-label="Close search" onClick={closeSearch}>
+            <X size={14} />
+          </Button>
         </div>
       )}
       <div className="session-items" aria-busy={pending} ref={sessionItems}>
         <ErrorNotice error={error} />
         {pending && <Loading label={searching ? 'Searching…' : 'Loading…'} />}
         {/* One list of rows and headings, so a row moving to another group keeps its place. */}
-        {!waiting &&
-          sections.flatMap(({ group, shown, entries: rows }, index) => {
-            const rendered: ReactNode[] = [];
-            const groupRead = group && shown ? reads.get(group.key) : undefined;
-            // The pinned need no heading: a line parts them from the rest.
-            if (group && group.key !== PINNED.key) {
-              rendered.push(
-                <SessionGroupHeading
-                  key={'group:' + group.key}
-                  group={group}
-                  folded={!shown}
-                  status={attention.get(group.key) ?? 'read'}
-                  onFold={() => foldGroup(group)}
-                  onCreate={onCreate}
-                  takeFocus={headingFocus === group.key}
-                  onFocusTaken={() => setHeadingFocus(undefined)}
-                />,
-              );
-              if (group.project && groupRead?.error)
-                rendered.push(<ErrorNotice key={'error:' + group.key} error={groupRead.error} />);
-              if (groupRead?.isPending) rendered.push(<Loading key={'loading:' + group.key} />);
-            }
-            for (const [index, { session: listed, depth, branches }] of rows.entries()) {
-              const unfoldedRow = unfolded(listed.id);
-              const { item, running, status } = statusOf(listed);
-              rendered.push(
-                <SessionListItem
-                  key={item.id}
-                  session={item}
-                  depth={depth}
-                  branches={branches}
-                  selected={item.id === selectedId}
-                  onOpen={onOpen}
-                  excerpt={
-                    'excerpt' in item && typeof item.excerpt === 'string' ? item.excerpt : undefined
-                  }
-                  project={searching ? item.project : undefined}
-                  pinFocus={pinFocus?.id === item.id ? pinFocus.pinned : undefined}
-                  onPinFocus={(focus) => setPinFocus(focus && { ...focus, id: item.id })}
-                  running={running}
-                  subagents={
-                    searching
-                      ? undefined
-                      : {
-                          shown: unfoldedRow,
-                          loading: unfoldedRow && Boolean(spawned.get(item.id)?.isPending),
-                          found: (rows[index + 1]?.depth ?? 0) > depth,
-                          onToggle: () => fold(item.id),
-                        }
-                  }
-                  status={status}
-                />,
-              );
-            }
-            const page = groupRead?.data;
-            const failed = group && moreErrors.get(group.key);
-            if (group && groupRead && page?.cursor) {
-              if (readingMore.has(group.key)) rendered.push(<Loading key={'more:' + group.key} />);
-              else if (failed && failed.readAt === groupRead.dataUpdatedAt)
-                rendered.push(
-                  <ErrorNotice key={'more-error:' + group.key} error={failed.error} />,
-                  <Button
-                    key={'retry:' + group.key}
-                    variant="ghost"
-                    size="sm"
-                    className="session-group-more"
-                    aria-label={`Try again: ${groupName(group)}`}
-                    onClick={() => showMore(group, page)}
-                  >
-                    Try again
-                  </Button>,
-                );
-              // As with the ungrouped list, its end waits for a read of the group again, which
-              // leaves the cursor it would read on from behind.
-              else if (!groupRead.isFetching)
-                rendered.push(
-                  <ListEnd
-                    key={'end:' + group.key}
-                    root={sessionItems}
-                    onReach={() => showMore(group, page)}
-                  />,
-                );
-            }
-            if (
-              group?.key === PINNED.key &&
-              rows.length &&
-              sections.slice(index + 1).some((next) => next.group || next.entries.length)
-            )
-              rendered.push(<hr key="pinned-end" className="session-pinned-end" />);
-            return rendered;
-          })}
-        {!pending && !error && (grouped ? !groups.length : !items.length) && (
+        {!waiting && sections.flatMap((_, index) => renderSection(index))}
+        {!pending && !error && (grouped ? !allGroups.length : !items.length) && (
           <p className="muted list-empty" role="status">
             {searching ? 'No matching sessions.' : 'No sessions yet.'}
           </p>

@@ -1,7 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { FolderKanban, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Eye, EyeOff, FolderKanban, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useAction } from '../components/actions';
-import { useCan, useConnection, useRuntime } from '../connections/context';
+import { useCan, useConnection, useRuntime, useSettings } from '../connections/context';
 import { segment, type Schema } from '../api/client';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
@@ -25,6 +25,7 @@ export function ProjectsPage() {
   const canWrite = useCan('memory:w');
   const writable = canWrite ? undefined : 'Requires memory:w';
   const projects = useProjects();
+  const { hiddenProjects } = useSettings();
   const [creating, setCreating] = useState(false);
   const [opened, setOpened] = useState<Opened>();
   // What opened a dialog takes the focus back once it closes, if it is still there.
@@ -58,47 +59,63 @@ export function ProjectsPage() {
       {projects.isFetching && !projects.data && <Loading fill />}
       {listed && listed.length > 0 && (
         <ul className="panel project-list" aria-label="Projects">
-          {listed.map((project) => (
-            <li className="project-row" key={project.name}>
-              <span className="project-name">
-                <FolderKanban size={16} aria-hidden="true" />
-                <strong title={project.name}>{project.name}</strong>
-              </span>
-              <span className="project-facts">
-                <span>{count(project.memories, 'memory', 'memories')}</span>
-                <span>{count(project.sessions, 'session', 'sessions')}</span>
-                <span>
-                  Added{' '}
-                  <time
-                    dateTime={project.created_at}
-                    title={new Date(project.created_at).toLocaleString()}
-                  >
-                    {ago(project.created_at)}
-                  </time>
+          {listed.map((project) => {
+            const hidden = hiddenProjects.includes(project.name);
+            return (
+              <li className="project-row" key={project.name}>
+                <span className="project-name">
+                  <FolderKanban size={16} aria-hidden="true" />
+                  <strong title={project.name}>{project.name}</strong>
+                  {hidden && <span className="project-hidden">Hidden</span>}
                 </span>
-              </span>
-              <RowMenu
-                label={`More for ${project.name}`}
-                items={[
-                  {
-                    label: 'Rename',
-                    icon: <Pencil size={14} />,
-                    title: writable,
-                    disabled: !canWrite,
-                    onSelect: open({ kind: 'rename', name: project.name }),
-                  },
-                  {
-                    label: 'Remove',
-                    icon: <Trash2 size={14} />,
-                    title: writable,
-                    disabled: !canWrite,
-                    danger: true,
-                    onSelect: open({ kind: 'remove', name: project.name }),
-                  },
-                ]}
-              />
-            </li>
-          ))}
+                <span className="project-facts">
+                  <span>{count(project.memories, 'memory', 'memories')}</span>
+                  <span>{count(project.sessions, 'session', 'sessions')}</span>
+                  <span>
+                    Added{' '}
+                    <time
+                      dateTime={project.created_at}
+                      title={new Date(project.created_at).toLocaleString()}
+                    >
+                      {ago(project.created_at)}
+                    </time>
+                  </span>
+                </span>
+                <RowMenu
+                  label={`More for ${project.name}`}
+                  items={[
+                    {
+                      label: hidden ? 'Show in sidebar' : 'Hide in sidebar',
+                      icon: hidden ? <Eye size={14} /> : <EyeOff size={14} />,
+                      inPlace: true,
+                      onSelect: () =>
+                        hidden
+                          ? runtime.storage.showProject(project.name)
+                          : runtime.storage.hideProject(
+                              project.name,
+                              listed.map((each) => each.name),
+                            ),
+                    },
+                    {
+                      label: 'Rename',
+                      icon: <Pencil size={14} />,
+                      title: writable,
+                      disabled: !canWrite,
+                      onSelect: open({ kind: 'rename', name: project.name }),
+                    },
+                    {
+                      label: 'Remove',
+                      icon: <Trash2 size={14} />,
+                      title: writable,
+                      disabled: !canWrite,
+                      danger: true,
+                      onSelect: open({ kind: 'remove', name: project.name }),
+                    },
+                  ]}
+                />
+              </li>
+            );
+          })}
         </ul>
       )}
       {listed?.length === 0 && <Empty title="No projects yet" />}
@@ -121,7 +138,15 @@ export function ProjectsPage() {
         {renaming !== undefined && (
           <ProjectForm
             initial={renaming}
-            onSaved={async () => {
+            onSaved={async (name) => {
+              // Hidden, it stays so under its new name.
+              if (name !== renaming && hiddenProjects.includes(renaming)) {
+                runtime.storage.showProject(renaming);
+                runtime.storage.hideProject(name, [
+                  ...(listed ?? []).map((each) => each.name),
+                  name,
+                ]);
+              }
               await runtime.queries.invalidateQueries();
               setOpened(undefined);
             }}
@@ -136,6 +161,7 @@ export function ProjectsPage() {
         onConfirm={async () => {
           if (removing === undefined || !api) return;
           await api.mutate('DELETE', `/v1/projects/${segment(removing)}`);
+          runtime.storage.showProject(removing);
           await runtime.queries.invalidateQueries();
         }}
       />

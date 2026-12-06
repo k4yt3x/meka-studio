@@ -922,6 +922,11 @@ pre.bounded {
   white-space: nowrap;
   font-weight: 600;
 }
+.project-hidden {
+  flex-shrink: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
 .project-facts {
   display: contents;
   color: var(--muted);
@@ -2504,9 +2509,35 @@ progress:where(:not([data-surface^='monaco'] *))::-moz-progress-bar {
   padding: 8px 10px 2px 20px;
 }
 .sidebar-heading h2 {
+  min-width: 0;
+  overflow: hidden;
   color: var(--muted);
   font-size: 0.68rem;
   font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* In the hidden projects' list, its heading leads back to the sessions, its arrow and name in line
+   with the groups' below. */
+.sidebar-heading h2:has(> .session-hidden-back) {
+  margin-left: -2px;
+}
+.session-hidden-back {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .session-hidden-back:hover {
+    color: var(--text);
+  }
 }
 .meka-logo {
   flex-shrink: 0;
@@ -2941,8 +2972,7 @@ progress:where(:not([data-surface^='monaco'] *))::-moz-progress-bar {
   display: flex;
   align-items: center;
 }
-:is(.session-list-entry, .session-list-end, .session-group-more, .loading)
-  + .session-group-heading {
+:is(.session-list-entry, .session-group-more, .loading) + .session-group-heading {
   margin-top: 8px;
 }
 /* A line parts the pinned, at the top, from the rest. */
@@ -2992,47 +3022,83 @@ progress:where(:not([data-surface^='monaco'] *))::-moz-progress-bar {
 .session-group-toggle .status-dot {
   margin-left: 2px;
 }
+/* The session list's menu carries the state of the hidden projects' sessions. */
+.session-list-more {
+  position: relative;
+}
+.session-list-more > .status-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+.session-list-check {
+  display: flex;
+}
 .session-group-count {
   margin-left: auto;
   padding-left: 6px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
-.session-group-heading > .button {
+.session-group-actions {
+  display: flex;
+  gap: 2px;
+}
+.session-group-actions > .button {
   width: 30px;
   height: 30px;
   min-height: 30px;
   padding: 6px;
 }
 .session-group-more {
+  display: flex;
+  gap: 4px;
   margin: 0 0 4px 16px;
+}
+.session-group-more > .button {
   min-height: 28px;
   padding: 4px 9px;
   font-size: 0.7rem;
 }
-/* With a pointer, a group's new-session button shows, in place of its count, only while the
-   heading is pointed at or holds the keyboard, as a row's buttons do. */
+.session-group-more > .button[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: default;
+}
+/* With a pointer, a group's buttons show, in place of its count, only while the heading is
+   pointed at or holds the keyboard, as a row's buttons do. */
 @media (min-width: 821px) and (hover: hover) and (pointer: fine) {
-  .session-group-heading > .button {
+  .session-group-actions {
     position: absolute;
     right: 5px;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .session-group-actions > .button {
     width: 24px;
     height: 24px;
     min-height: 24px;
     padding: 4px;
-    opacity: 0;
-    pointer-events: none;
   }
-  .session-group-heading:hover > .button,
-  :root:not([data-focus-input='pointer']) .session-group-heading:has(:focus-visible) > .button {
+  .session-group-heading:hover > .session-group-actions,
+  :root:not([data-focus-input='pointer'])
+    .session-group-heading:has(:focus-visible)
+    > .session-group-actions {
     opacity: 1;
     pointer-events: auto;
   }
-  .session-group-heading:has(> .button):hover .session-group-count,
+  .session-group-heading:has(> .session-group-actions):hover .session-group-count,
   :root:not([data-focus-input='pointer'])
-    .session-group-heading:has(> .button):has(:focus-visible)
+    .session-group-heading:has(> .session-group-actions):has(:focus-visible)
     .session-group-count {
     visibility: hidden;
+  }
+  /* Two buttons reach past the count, so the name ends before them. */
+  .session-group-heading:has(> .session-group-actions > .button + .button):hover
+    .session-group-toggle,
+  :root:not([data-focus-input='pointer'])
+    .session-group-heading:has(> .session-group-actions > .button + .button):has(:focus-visible)
+    .session-group-toggle {
+    padding-right: 60px;
   }
 }
 .list-footer {
@@ -5308,7 +5374,7 @@ body:has(.settings-dialog[data-state='open']) .approval-tray {
     min-height: 36px;
     font-size: 0.76rem;
   }
-  .session-group-heading > .button {
+  .session-group-actions > .button {
     width: 36px;
     height: 36px;
     min-height: 36px;

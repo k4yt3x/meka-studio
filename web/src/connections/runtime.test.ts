@@ -176,6 +176,7 @@ it('takes the preferences Meka Studio kept, and saves changes for every device o
           inAppNotifications: true,
           completionSound: true,
           providerOrder: { accounts: [], profiles: [] },
+          hiddenProjects: [],
         },
       },
     ]);

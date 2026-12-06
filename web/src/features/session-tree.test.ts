@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { foldTree, sessionTree } from './session-tree';
+import { foldTree, sessionTree, subtreeOf } from './session-tree';
 
 const session = (id: string, parent_id: string | null = null) => ({ id, parent_id });
 const outline = (sessions: ReturnType<typeof session>[]) =>
@@ -94,4 +94,18 @@ it('hides everything beneath a folded session and nothing beside it', () => {
     'other-root',
     'other-child',
   ]);
+});
+
+it('takes one top-level session with the rows beneath it, and nothing for one beneath another', () => {
+  const rows = sessionTree([
+    session('first'),
+    session('open'),
+    session('child', 'open'),
+    session('grandchild', 'child'),
+    session('last'),
+  ]);
+  const ids = (id: string) => subtreeOf(rows, id).map(({ session }) => session.id);
+  expect(ids('open')).toEqual(['open', 'child', 'grandchild']);
+  expect(ids('last')).toEqual(['last']);
+  expect(ids('child')).toEqual([]);
 });

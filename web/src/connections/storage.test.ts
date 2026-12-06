@@ -68,6 +68,7 @@ it('takes shared preferences from Meka Studio, checked, and leaves this deviceâ€
     expandThinking: true,
     completionSound: 'yes',
     providerOrder: { accounts: ['work', 'work', 3], profiles: 'opus' },
+    hiddenProjects: ['old', 'old', '', 4],
     dataSaver: false,
     layout: { sessionsWidth: 300 },
   });
@@ -96,6 +97,7 @@ it('takes shared preferences from Meka Studio, checked, and leaves this deviceâ€
     inAppNotifications: true,
     completionSound: true,
     providerOrder: { accounts: ['work'], profiles: [] },
+    hiddenProjects: ['old'],
   });
 });
 
@@ -269,6 +271,19 @@ it('keeps the session listâ€™s groups folded for each connection, stable between
   expect(local.getItem('meka-studio:v1:folded-groups:meka-studio')).toBeNull();
   local.setItem('meka-studio:v1:folded-groups:meka-studio', '{"not":"a list"}');
   expect(a.foldedGroups('meka-studio')).toEqual([]);
+});
+
+it('hides projects, letting go of those no longer there', () => {
+  const adapter = new BrowserStorage(storage());
+  adapter.hideProject('old', ['old', 'web']);
+  adapter.hideProject('web', ['web', 'docs']);
+  expect(adapter.getSnapshot().hiddenProjects).toEqual(['web']);
+  adapter.hideProject('docs', ['web', 'docs']);
+  adapter.hideProject('docs', ['web', 'docs']);
+  adapter.showProject('web');
+  adapter.showProject('none');
+  expect(adapter.getSnapshot().hiddenProjects).toEqual(['docs']);
+  expect(adapter.preferences().hiddenProjects).toEqual(['docs']);
 });
 
 it('keeps how Memories and Skills are sorted, only by columns each has', () => {

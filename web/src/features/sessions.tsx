@@ -1016,6 +1016,7 @@ function SessionActions({
             ? { working_directory: workingDirectory }
             : {}) satisfies Schema['ForkSessionBody'],
         );
+        runtime.storage.showProject(result.project);
         location.hash = '/sessions/' + result.id;
         closeAction();
       } else if (dialog === 'rewind') {

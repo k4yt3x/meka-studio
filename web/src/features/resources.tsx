@@ -244,19 +244,14 @@ export function ResourcesPage({ kind }: { kind: Kind }) {
                     <>
                       <span role="cell">{loads[item.load] ?? item.load}</span>
                       <span className="resource-wide" role="cell">
-                        <time
-                          dateTime={item.created_at}
-                          title={new Date(item.created_at).toLocaleString()}
-                        >
-                          {ago(item.created_at)}
-                        </time>
+                        <time dateTime={item.created_at}>{ago(item.created_at)}</time>
                       </span>
-                      <span className="resource-wide" role="cell" title={item.tags.join(', ')}>
+                      <span className="resource-wide" role="cell">
                         {item.tags.join(', ')}
                       </span>
                     </>
                   )}
-                  <span className="resource-description" role="cell" title={item.description}>
+                  <span className="resource-description" role="cell">
                     <span>{item.description}</span>
                     {/* Where a search found it, under what it is. */}
                     {excerpt && <span className="resource-excerpt">{excerpt}</span>}

@@ -1,6 +1,12 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { useAction } from '../components/actions';
-import { useCan, useConnection, useResource, useSettings } from '../connections/context';
+import {
+  useCan,
+  useConnection,
+  useResource,
+  useRuntime,
+  useSettings,
+} from '../connections/context';
 import type { Schema } from '../api/client';
 import { Field, ErrorNotice } from '../components/common';
 import { Button } from '../components/ui/button';
@@ -132,6 +138,7 @@ function SessionForm({
   pickers?: Pickers | undefined;
 }) {
   const { controller, info } = useConnection();
+  const runtime = useRuntime();
   const [initial] = useState(session);
   const canWrite = useCan('sessions:w') && !session?.parent_id;
   const activeTurn = running || session?.turn_in_flight;
@@ -155,6 +162,8 @@ function SessionForm({
       const response = Object.keys(body).length
         ? await controller.patchSettings(session.id, body)
         : session;
+      // A session moved onto a hidden project lists it with the others again.
+      if (body.project !== undefined) runtime.storage.showProject(response.project);
       onSaved(response.id);
     });
   }
