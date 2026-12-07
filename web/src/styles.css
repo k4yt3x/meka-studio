@@ -570,6 +570,24 @@ progress:where(:not([data-surface^='monaco'] *)) {
   margin: 0;
   padding: 28px 36px 48px;
 }
+/* Meka's config opens over Settings at its size, the editor reaching the dialog's edges. */
+.config-dialog > .config-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 24px 0;
+}
+.config-dialog > .config-notices:empty {
+  display: none;
+}
+.config-editor {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin-top: 8px;
+  overflow: hidden;
+}
 .app-version {
   color: var(--muted);
   font-size: 0.75rem;
@@ -982,8 +1000,8 @@ pre.bounded {
 .facts dd > .badge {
   margin: -2px 0;
 }
-/* A folder's button follows the last line of its path, overhanging the line as the badge does. */
-.facts dd > .open-folder {
+/* A path's buttons follow its last line, overhanging the line as the badge does. */
+.facts dd > .fact-button {
   vertical-align: middle;
   width: 26px;
   height: 26px;

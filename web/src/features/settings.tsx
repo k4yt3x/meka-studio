@@ -1,6 +1,6 @@
 import { useAction } from '../components/actions';
-import { useState, type FormEvent, type ReactNode } from 'react';
-import { FileCog, Pencil, RefreshCw, RotateCcw } from 'lucide-react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { FileCog, LoaderCircle, Pencil, RefreshCw, RotateCcw, RotateCw, Save } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   gatewayKey,
@@ -24,12 +24,20 @@ import {
 import type { Schema } from '../api/client';
 import type { Gateway } from '../api/gateway';
 import { Button } from '../components/ui/button';
+import { Dialog } from '../components/ui/dialog';
 import { SwitchField } from '../components/ui/switch';
 import { Empty, ErrorNotice, Field, Json, Loading, Timestamp } from '../components/common';
 import { Markdown } from '../components/markdown';
 import { PixelInput } from '../components/pixel-input';
 import { appleKeyboard } from '../components/shortcut-keys';
 import { SettingsLink } from '../components/settings-link';
+import { useMediaQuery } from '../components/media-query';
+import { useDarkTheme } from '../components/theme';
+import type { EditorStore } from '../editor/store';
+import { EditorSurface } from '../editor/surface';
+import { useEditorStore, useEditorZoom } from '../editor/use-editor';
+import { basename, parent } from '../files/paths';
+import { useFolderWatches } from '../files/watch';
 import { NotificationSettings } from '../notifications/settings';
 import { AccountSettings } from './account';
 import {
@@ -40,6 +48,7 @@ import {
   RestartMekaButton,
   UpdateNotice,
 } from './desktop';
+import { FileConflict } from './editor-pane';
 import { joinArgs, splitArgs } from './shell-args';
 
 /** A section of Settings: its heading, with `actions` beside it, over its groups. */
@@ -388,8 +397,16 @@ export function AboutSettings() {
   const restart = useAction();
   const folders = useAction();
   const [reloaded, setReloaded] = useState<string>();
+  const [editing, setEditing] = useState(false);
   return (
     <SectionPage title="About">
+      {editing && config.data?.config_path && (
+        <ConfigDialog
+          path={config.data.config_path}
+          onSaved={() => void config.refetch()}
+          onClose={() => setEditing(false)}
+        />
+      )}
       <section className="panel">
         <h2>Meka</h2>
         <dl className="facts">
@@ -455,6 +472,16 @@ export function AboutSettings() {
               <dt>Config file</dt>
               <dd>
                 {config.data.config_path}
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="fact-button"
+                  aria-label="Edit config file"
+                  title="Edit config file"
+                  onClick={() => setEditing(true)}
+                >
+                  <Pencil size={16} aria-hidden="true" />
+                </Button>
                 {desktopApp && <OpenFolderButton folder="config" action={folders} inline />}
               </dd>
             </>
@@ -665,5 +692,136 @@ export function InstructionsSettings() {
         )}
       </section>
     </SectionPage>
+  );
+}
+
+/** Where the config's editor keeps Meka's config open, apart from every session's tabs. */
+const CONFIG_PLACE = 'settings:config';
+
+/** Opens Meka's config at `path` to edit, on a touch screen leaving the keyboard where it is. */
+function openConfig(store: EditorStore, path: string, touch: boolean) {
+  store.open(CONFIG_PLACE, path);
+  if (touch) store.takeFocus(path);
+}
+
+/**
+ * Meka's config at `path`, to edit over Settings, read and saved as Files does, with Ctrl+S or the
+ * button, which then tells `onSaved`; Reload config has Meka read it. Changes not saved stay while
+ * the page does, for the editor to show again.
+ */
+function ConfigDialog({
+  path,
+  onSaved,
+  onClose,
+}: {
+  path: string;
+  onSaved: () => void;
+  onClose: () => void;
+}) {
+  const store = useEditorStore();
+  const runtime = useRuntime();
+  const dark = useDarkTheme();
+  const coarse = useMediaQuery('(pointer: coarse)');
+  // The editor loaded first stays, holding the files' changes, even if the pointer changes.
+  const touch = store.documents ? store.documents.touch : coarse;
+  const { editorWordWrap: wrap } = useSettings();
+  const { fontSize, zoomBy } = useEditorZoom();
+  const file = store.file(path);
+  const opened = file !== undefined;
+  // Open already, in a session or with changes kept, it is read again: nothing may have followed
+  // its folder meanwhile.
+  useEffect(() => {
+    if (store.file(path)) {
+      openConfig(store, path, touch);
+      void store.load(path);
+    }
+    return () => {
+      if (!store.file(path)?.dirty) store.close(CONFIG_PLACE, [path]);
+    };
+  }, [store, path, touch]);
+  // Not open, as at first, or once closed as deleted or moved on disk, it is read from `path`.
+  useEffect(() => {
+    if (!opened) openConfig(store, path, touch);
+  }, [store, path, opened, touch]);
+  useFolderWatches([parent(path)], (folder) => void store.folderChanged(folder));
+  const readOnly = file?.version === null && file.truncated;
+  const save = () =>
+    void store.save(path).then((saved) => {
+      if (saved) onSaved();
+    });
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={basename(path)}
+      className="settings-dialog config-dialog"
+      onEscapeKeyDown={(event) => {
+        // Escape is the editor's own, as for closing its find bar or menu.
+        const target = event.target;
+        if (target instanceof Element && target.closest('.code-surface')) event.preventDefault();
+      }}
+      headerActions={
+        <>
+          <a
+            className="button button-ghost button-small"
+            href="https://docs.meka.bot/configuration/config-file.html"
+            target="_blank"
+            rel="noreferrer noopener"
+          >
+            Docs ↗
+          </a>
+          <Button
+            size="sm"
+            variant={file?.dirty ? 'default' : 'secondary'}
+            disabled={!file?.dirty || file.saving || readOnly}
+            title={`Save (${appleKeyboard() ? '⌘S' : 'Ctrl+S'})`}
+            onClick={save}
+          >
+            {file?.saving ? <LoaderCircle size={15} className="spin" /> : <Save size={15} />}
+            Save
+          </Button>
+        </>
+      }
+    >
+      <div className="config-notices">
+        <ErrorNotice error={file?.saveError} />
+      </div>
+      <div className="config-editor">
+        {!file || file.state === 'loading' ? (
+          <Loading fill />
+        ) : file.state === 'failed' ? (
+          <div className="code-empty">
+            <ErrorNotice error={file.error} />
+            <Button size="sm" variant="secondary" onClick={() => void store.load(path)}>
+              <RotateCw size={14} />
+              Try again
+            </Button>
+          </div>
+        ) : file.kind !== 'text' ? (
+          <Empty title="Not a text file" />
+        ) : (
+          <>
+            <FileConflict store={store} file={file} />
+            <EditorSurface
+              touch={touch}
+              store={store}
+              file={file}
+              asked={store.asked(path)}
+              readOnly={readOnly}
+              dark={dark}
+              fontSize={fontSize}
+              wrap={wrap}
+              onZoom={zoomBy}
+              onWrap={() => runtime.storage.editorWordWrap(!wrap)}
+              onSave={save}
+              language={undefined}
+              onLanguage={() => {}}
+              onIndentation={() => {}}
+              onCursor={() => {}}
+            />
+          </>
+        )}
+      </div>
+    </Dialog>
   );
 }

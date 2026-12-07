@@ -129,7 +129,11 @@ On a touch screen a row of keys sits below the terminal: Ctrl (for the next key 
 
 **Settings → About** shows whether Meka answers, its version and whether this Meka Studio supports it, when Meka Studio last checked, and Meka's health; **Check now** asks again. While Meka cannot be reached, Meka Studio shows why in place of the app, with **Try again**.
 
-It also names Meka's config file and data folder, and when Meka last read the file. After editing `config.toml` by hand or with `meka profile` or `meka mcp`, it says the file was edited since; **Reload config** has Meka read it again, without a restart, and says which MCP servers it started, restarted, updated or removed. Sections only a restart applies, such as `permissions`, are listed under **Awaiting restart**. **Instructions** shows the standing instructions every session runs under; **Edit** changes them when they come from Meka's `instructions.md`, and sessions opened afterwards follow them.
+It also names Meka's config file and data folder, and when Meka last read the file. After editing `config.toml` by hand or with `meka profile` or `meka mcp`, it says the file was edited since; **Reload config** has Meka read it again, without a restart, and says which MCP servers it started, restarted, updated or removed. Sections only a restart applies, such as `permissions`, are listed under **Awaiting restart**.
+
+The pencil after the config file's path opens it in an editor over **Settings**, read and saved as Meka Studio's user, as Files does, with **Docs** leading to Meka's page on the file. **Save**, or **Ctrl+S** (**Cmd+S** on macOS) in the editor, saves it; **Reload config** then has Meka read it, or names what Meka refused, such as a key it does not take, while Meka keeps what it read before. A change made on disk meanwhile shows in the editor, or, while yours are not saved, asks which to keep, as in the editor beside a session. Changes not saved stay while the page is open, for the pencil to show again.
+
+**Instructions** shows the standing instructions every session runs under; **Edit** changes them when they come from Meka's `instructions.md`, and sessions opened afterwards follow them.
 
 ## Providers
 

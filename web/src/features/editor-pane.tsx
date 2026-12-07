@@ -41,7 +41,6 @@ import { appleKeyboard, shortcutHint } from '../components/shortcut-keys';
 import { useShortcut } from '../components/use-shortcut';
 import { focusMessage, mentionPath, useWorkspace } from '../components/workspace';
 import { useRuntime, useSettings } from '../connections/context';
-import { EDITOR_FONT } from '../connections/storage';
 import { fileIconName, iconUrl } from '../files/icons';
 import {
   basename,
@@ -54,7 +53,7 @@ import {
   separator,
 } from '../files/paths';
 import { useFolderWatches } from '../files/watch';
-import { useEditorStore } from '../editor/use-editor';
+import { useEditorStore, useEditorZoom } from '../editor/use-editor';
 import {
   CompareSurface,
   EditorSurface,
@@ -111,17 +110,10 @@ export function EditorPane({
   const [closeError, setCloseError] = useState<unknown>();
   /** The path a new file is offered at, while one is being named. */
   const [newFile, setNewFile] = useState<string>();
-  const { editorFontSize, terminalFontSize } = useSettings();
+  const { terminalFontSize } = useSettings();
   // A size set with Ctrl and the wheel or keys lasts until the editor closes; Settings keeps the
   // sizes, the editor's and the terminals'.
-  const [zoom, setZoom] = useState<number>();
-  const fontSize = zoom ?? editorFontSize;
-  const zoomBy = (step: -1 | 0 | 1) =>
-    setZoom((size) =>
-      step === 0
-        ? undefined
-        : Math.max(EDITOR_FONT.min, Math.min(EDITOR_FONT.max, (size ?? editorFontSize) + step)),
-    );
+  const { fontSize, zoomBy } = useEditorZoom();
   const [terminalZoom, setTerminalZoom] = useState<number>();
   // The tab shown is scrolled into sight, among tabs too many to fit.
   const strip = useRef<HTMLDivElement>(null);
@@ -945,42 +937,11 @@ function EditorBody({
   return (
     <>
       {bar()}
-      {conflict?.kind === 'changed' && (
-        <div className="code-conflict" role="status">
-          <span>
-            {showCompare ? 'On disk, left; yours, right.' : 'Changed on disk since it was opened.'}
-          </span>
-          {!touch && (
-            <Button size="sm" variant="ghost" onClick={() => setComparing(!comparing)}>
-              {comparing ? 'Stop comparing' : 'Compare'}
-            </Button>
-          )}
-          <Button size="sm" variant="ghost" onClick={() => void store.reload(file.path)}>
-            Reload
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              setComparing(false);
-              store.keep(file.path);
-            }}
-          >
-            Keep mine
-          </Button>
-        </div>
-      )}
-      {conflict?.kind === 'deleted' && (
-        <div className="code-conflict" role="status">
-          <span>Deleted on disk. Saving makes it again.</span>
-          <Button size="sm" variant="ghost" onClick={() => void store.reload(file.path)}>
-            Close
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => store.keep(file.path)}>
-            Keep
-          </Button>
-        </div>
-      )}
+      <FileConflict
+        store={store}
+        file={file}
+        compare={touch ? undefined : { comparing, onCompare: setComparing }}
+      />
       <ErrorNotice error={file.saveError} />
       {previewing ? (
         <MarkdownPreview
@@ -1039,6 +1000,64 @@ function EditorBody({
       </div>
     </>
   );
+}
+
+/**
+ * What became of a file on disk while it has changes here, if anything did: changed, to take what
+ * is there or keep these, and with `compare`, to compare the two first; or deleted, to close it or
+ * keep it, which saving makes again.
+ */
+export function FileConflict({
+  store,
+  file,
+  compare,
+}: {
+  store: EditorStore;
+  file: OpenFile;
+  compare?: { comparing: boolean; onCompare: (comparing: boolean) => void } | undefined;
+}) {
+  const conflict = file.conflict;
+  if (conflict?.kind === 'changed')
+    return (
+      <div className="code-conflict" role="status">
+        <span>
+          {compare?.comparing
+            ? 'On disk, left; yours, right.'
+            : 'Changed on disk since it was opened.'}
+        </span>
+        {compare && (
+          <Button size="sm" variant="ghost" onClick={() => compare.onCompare(!compare.comparing)}>
+            {compare.comparing ? 'Stop comparing' : 'Compare'}
+          </Button>
+        )}
+        <Button size="sm" variant="ghost" onClick={() => void store.reload(file.path)}>
+          Reload
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            compare?.onCompare(false);
+            store.keep(file.path);
+          }}
+        >
+          Keep mine
+        </Button>
+      </div>
+    );
+  if (conflict?.kind === 'deleted')
+    return (
+      <div className="code-conflict" role="status">
+        <span>Deleted on disk. Saving makes it again.</span>
+        <Button size="sm" variant="ghost" onClick={() => void store.reload(file.path)}>
+          Close
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => store.keep(file.path)}>
+          Keep
+        </Button>
+      </div>
+    );
+  return null;
 }
 
 /**

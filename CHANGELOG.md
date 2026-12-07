@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.51.0] - 2026-12-07
+
+### Added
+
+- About, in Settings, opens Meka's config file in an editor, with a link to Meka's page on it.
+
+### Changed
+
+- The desktop app comes with Meka 0.97.1.
+
+### Fixed
+
+- After Restart Meka, Settings shows what the new Meka reports instead of the old one's state.
+
 ## [0.50.0] - 2026-12-06
 
 ### Added
@@ -98,7 +112,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Clicking the language in the editor's status line highlights the file as another language.
-- Settings → General chooses the shell new terminals start, with its arguments, for every device.
+- The General settings choose the shell new terminals start, with its arguments, for every device.
 - `terminal.shell_args` in the config gives `terminal.shell` its arguments.
 
 ### Changed
@@ -126,7 +140,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Terminals copy what is selected with Ctrl+Shift+C, and find text with Ctrl+Shift+F.
 - In the desktop app, Ctrl+Shift+W closes a terminal's tab.
-- Settings → Appearance → Animation follows the system, or turns animations on or off.
+- Animation, in the Appearance settings, follows the system, or turns animations on or off.
 - A message scrolled above the view stays at the top of the conversation; click it to go back.
 
 ### Changed
@@ -244,7 +258,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The marks follow edits, staging, commits and each tool call the agent finishes.
 - Showing a repository in Files runs no program its own git config names, such as a filter.
 - Show from here, in a folder's menu in Files, shows the tree from that folder.
-- Files has its own font size in Settings → Appearance; Ctrl with the wheel resizes it for a while.
+- Files has its own font size in Appearance settings; Ctrl with the wheel resizes it for a while.
 - A profile's Advanced settings take request parameters, such as temperature, as JSON.
 - A ChatGPT subscription's profile can ask for a Daybreak cyber access program.
 
@@ -282,7 +296,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Settings → General: expand the agent's thinking while it streams, folding it once it is done.
+- A General setting expands the agent's thinking while it streams, folding it once it is done.
 
 ### Changed
 
@@ -290,7 +304,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An error shows the provider's own response to say why; a long one folds, with Show more.
 - Recognize Meka 0.88.3 as a verified server version; Meka 0.85.0 and newer still connect.
 - Settings opens 960px wide at most, from 1280px.
-- Settings → Instructions shows the standing instructions as formatted Markdown.
+- Instructions, in Settings, shows the standing instructions as formatted Markdown.
 - Pinned sessions show a coloured pin, and a line parts them from the rest; they no longer fold.
 
 ## [0.37.0] - 2026-11-02
@@ -797,7 +811,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Offset the conversation horizontally, such as for vertical tabs, within the conversation area.
 - Center the conversation on the page or on the conversation area.
 - Show a center line while dragging the offset slider and briefly after changing the position.
-- Restore the default conversation font size, width, and position from Settings → Appearance.
+- Restore the default conversation font size, width, and position from the Appearance settings.
 
 ### Changed
 
@@ -876,7 +890,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Set a conversation max width, including full width, in Settings → Appearance.
+- Set a conversation max width, including full width, in the Appearance settings.
 - Adjust conversation font size and width from the header, with direct entry and saved defaults.
 
 ### Changed
@@ -897,7 +911,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Rename sessions from their heading or list, and pin favorites, on Meka 0.64.0 or newer.
 - Search session titles and conversations, with matching excerpts in the session list.
-- Adjust conversation font size in Settings → Appearance.
+- Adjust conversation font size in the Appearance settings.
 - Show primary arguments beside tool names in collapsed calls.
 
 ### Changed
@@ -926,7 +940,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Warnings and errors appear in the conversation instead of a separate activity-notices section.
 - Tool calls show arguments and results together; response rounds share a single Agent heading.
 - New sessions stream thinking by default when available, with previews in collapsed entries.
-- Context added by Meka is hidden by default and can be enabled in Settings → Diagnostics.
+- Context added by Meka is hidden by default and can be enabled in the Diagnostics settings.
 - Permission modes use distinct icons, with a yellow warning for unrestricted access.
 
 ### Fixed
@@ -952,7 +966,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Light and dark themes, narrow layouts, and collapsible, resizable session panels.
 - Hosting at the root or a subpath, with GitHub Pages deployment on version tags.
 
-[Unreleased]: https://github.com/k4yt3x/meka-studio/compare/0.50.0...HEAD
+[Unreleased]: https://github.com/k4yt3x/meka-studio/compare/0.51.0...HEAD
+[0.51.0]: https://github.com/k4yt3x/meka-studio/compare/0.50.0...0.51.0
 [0.50.0]: https://github.com/k4yt3x/meka-studio/compare/0.49.1...0.50.0
 [0.49.1]: https://github.com/k4yt3x/meka-studio/compare/0.49.0...0.49.1
 [0.49.0]: https://github.com/k4yt3x/meka-studio/compare/0.48.0...0.49.0

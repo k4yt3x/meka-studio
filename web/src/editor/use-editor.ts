@@ -1,6 +1,7 @@
-import { useSyncExternalStore } from 'react';
-import { useRuntime } from '../connections/context';
+import { useState, useSyncExternalStore } from 'react';
+import { useRuntime, useSettings } from '../connections/context';
 import type { ConnectionRuntime } from '../connections/runtime';
+import { EDITOR_FONT } from '../connections/storage';
 import { EditorStore } from './store';
 
 const stores = new WeakMap<ConnectionRuntime, EditorStore>();
@@ -13,6 +14,22 @@ export function useEditorStore(): EditorStore {
   const store = editorStore(useRuntime());
   useSyncExternalStore(store.subscribe, store.getSnapshot);
   return store;
+}
+
+/**
+ * The editor's text size: the one Settings keeps, until Ctrl with the wheel or keys changes it for
+ * as long as the editor stays; `zoomBy` takes a step up or down, or `0` for the size kept.
+ */
+export function useEditorZoom() {
+  const { editorFontSize } = useSettings();
+  const [zoom, setZoom] = useState<number>();
+  const zoomBy = (step: -1 | 0 | 1) =>
+    setZoom((size) =>
+      step === 0
+        ? undefined
+        : Math.max(EDITOR_FONT.min, Math.min(EDITOR_FONT.max, (size ?? editorFontSize) + step)),
+    );
+  return { fontSize: zoom ?? editorFontSize, zoomBy };
 }
 
 /**

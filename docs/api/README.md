@@ -160,7 +160,7 @@ Meka Studio requires Meka 0.97.0 or newer and refuses older servers when it conn
 
 0.96.1 changes nothing in the HTTP API: its schema differs from 0.96.0's only in its version, so the baseline stays 0.96.0. The desktop app comes with 0.96.1.
 
-0.97.0 changes no shape: its schema adds `409`, `429` and `503` answers. The desktop app comes with 0.97.0. It changes these, and the client therefore requires it:
+0.97.0 changes no shape: its schema adds `409`, `429` and `503` answers. It changes these, and the client therefore requires it:
 
 - A sub-agent's session takes a `PATCH` of its `title` and `pinned`, which 0.96 refused with `422`; its other settings stay its parent's. The client renames and pins a sub-agent as any session.
 - A sub-agent at rest can be forked, its copy a sub-agent of the same parent. One at work answers a fork, delete, rewind or export with `409` `turn-in-flight`.
@@ -174,6 +174,8 @@ Meka Studio requires Meka 0.97.0 or newer and refuses older servers when it conn
 - The feeds send `session.updated` when a session's first prompt titles it, when the server loads a session or lets it go, and when a sub-agent starts. The client takes the record, and the session list reads again.
 - `POST /compact` at `max_concurrent_turns` is a `429`, a `before` naming no turn on `GET /turns` a `404`, and a blank `name` on `PATCH /v1/profiles/{name}` a `422`. The client shows each as a refused request.
 - The export archive is format 32, and 0.97.0 brings an older archive forward on import.
+
+0.97.1 changes nothing in the HTTP API: its schema differs from 0.97.0's only in its version, so the baseline stays 0.97.0. The desktop app comes with 0.97.1.
 
 `tool_call.completed` still carries `change`, the whole text a file, memory, or skill change left before and after, which can run to megabytes. The SSE parser therefore skips data past 2,000,000 characters and keeps the frame's id, so a reconnect cannot replay it. A skipped tool completion keeps its call, outcome, and correlation from the ends of its JSON, and other skipped events become a notice.
 

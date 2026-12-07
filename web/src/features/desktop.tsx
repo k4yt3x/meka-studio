@@ -176,21 +176,37 @@ export function UpdateNotice() {
   ) : null;
 }
 
-/** Restarting the Meka the desktop app runs, as `action`, whose error is for the caller to show. */
+/**
+ * The longest Restart Meka waits for Meka to answer again: the app gives it 45 seconds to stop,
+ * then it starts.
+ */
+const RESTART_WAIT_MS = 60_000;
+
+/**
+ * Restarting the Meka the desktop app runs, as `action`, whose error is for the caller to show. It
+ * stays busy until a new Meka answers, or a minute has passed, then reads again what Meka serves.
+ */
 export function RestartMekaButton({ action }: { action: Action }) {
   const runtime = useRuntime();
   const queries = useQueryClient();
-  const { account } = useConnection();
   return (
     <Button
       variant="secondary"
       disabled={action.busy}
       onClick={() =>
         void action.run(async () => {
+          const meka = async () =>
+            (await runtime.gateway.get<Gateway['DesktopState']>('/api/desktop')).meka;
+          const before = (await meka()).pid;
           await runtime.gateway.send('POST', '/api/desktop/meka/restart');
-          await queries.invalidateQueries({
-            queryKey: gatewayKey(account?.device_id, '/api/desktop'),
-          });
+          // The app answers at once and restarts Meka on its own, telling nobody when it is back.
+          const until = Date.now() + RESTART_WAIT_MS;
+          while (Date.now() < until) {
+            await new Promise((resolve) => setTimeout(resolve, 500));
+            const now = await meka();
+            if (now.state === 'running' && now.pid !== before) break;
+          }
+          await queries.invalidateQueries();
         })
       }
     >
@@ -225,7 +241,7 @@ export function OpenFolderButton({
     <Button
       variant={inline ? 'ghost' : 'secondary'}
       size={inline ? 'icon' : 'default'}
-      className={inline ? 'open-folder' : undefined}
+      className={inline ? 'fact-button' : undefined}
       aria-label={label}
       title={label}
       disabled={action.busy}
