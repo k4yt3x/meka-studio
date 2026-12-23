@@ -2,10 +2,13 @@ import { expect, it } from 'vitest';
 import {
   createAccountBody,
   createProfileBody,
+  deferredToolsValues,
+  isSubscription,
   parametersProblem,
   patchProfileBody,
   profileDraft,
   providerGroups,
+  readsAccountKey,
   readsProfileKey,
   renameInOrder,
 } from './providers-model';
@@ -16,7 +19,6 @@ it('offers each profile setting only where Meka sends it', () => {
   expect(readsProfileKey('anthropic-messages', 'cache_control')).toBe(true);
   expect(readsProfileKey('claude-subscription', 'cache_control')).toBe(false);
   expect(readsProfileKey('openai-responses', 'thinking')).toBe(false);
-  expect(readsProfileKey('openai-chat-completions', 'deferred_tools')).toBe(false);
   expect(readsProfileKey('openai-chat-completions', 'effort')).toBe(true);
   expect(readsProfileKey('openai-responses', 'encrypted_reasoning')).toBe(true);
   expect(readsProfileKey('chatgpt-subscription', 'reasoning_summary')).toBe(false);
@@ -25,6 +27,33 @@ it('offers each profile setting only where Meka sends it', () => {
   expect(readsProfileKey('openai-chat-completions', 'parameters')).toBe(true);
   expect(readsProfileKey('claude-subscription', 'parameters')).toBe(false);
   expect(readsProfileKey('chatgpt-subscription', 'parameters')).toBe(false);
+  expect(readsProfileKey('gemini-interactions', 'reasoning_summary')).toBe(true);
+  expect(readsProfileKey('gemini-interactions', 'encrypted_reasoning')).toBe(false);
+  expect(readsProfileKey('gemini-interactions', 'parameters')).toBe(true);
+  expect(readsProfileKey('google-ai-subscription', 'effort')).toBe(false);
+  expect(readsProfileKey('google-ai-subscription', 'parameters')).toBe(false);
+});
+
+it('signs a Google AI subscription in through the browser, and takes a key for Gemini', () => {
+  expect(isSubscription('google-ai-subscription')).toBe(true);
+  expect(readsAccountKey('google-ai-subscription', 'client_id')).toBe(true);
+  expect(readsAccountKey('google-ai-subscription', 'max_tool_name_bytes')).toBe(false);
+  expect(isSubscription('gemini-interactions')).toBe(false);
+  expect(readsAccountKey('gemini-interactions', 'max_tool_name_bytes')).toBe(true);
+});
+
+it('leaves out a way of loading tools the backend does not take', () => {
+  expect(deferredToolsValues('gemini-interactions')).toEqual(['native', 'append', 'indirect']);
+  const draft = { ...profileDraft(), name: 'local', account: 'ollama', model: 'llama-3-8b' };
+  for (const backend of ['openai-chat-completions', 'google-ai-subscription']) {
+    expect(deferredToolsValues(backend)).toEqual(['append', 'indirect']);
+    expect(createProfileBody({ ...draft, deferred_tools: 'native' }, backend)).not.toHaveProperty(
+      'deferred_tools',
+    );
+    expect(createProfileBody({ ...draft, deferred_tools: 'indirect' }, backend)).toMatchObject({
+      deferred_tools: 'indirect',
+    });
+  }
 });
 
 it('sends request parameters as the JSON object typed, and Daybreak where it is read', () => {

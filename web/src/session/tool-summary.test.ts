@@ -58,6 +58,12 @@ it('shows an MCP call by its first argument that is text, else its first that re
   expect(shown({ background: '#fff' })).toBe('#fff');
 });
 
+it('shows a call made through `tool_call` by the tool it names', () => {
+  expect(
+    toolSummary('tool_call', { name: 'mcp__docs__search', arguments: { query: 'ratatui' } }),
+  ).toBe('mcp__docs__search');
+});
+
 it('coerces scalar and list arguments like Meka without serializing nested objects', () => {
   expect(toolSummary('conversation_read', { start: 0 })).toBe('0');
   expect(

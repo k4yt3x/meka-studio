@@ -1,8 +1,8 @@
 # API schema maintenance
 
-`meka-0.97.0.json` was captured from Meka `0.97.0`, commit `eb64b3e6ac279fb773b77ffb87f84530f8369590`, through `/v1/openapi.json` with `[serve].docs = true`. The generated REST types are committed in `web/src/api/schema.d.ts`; runtime connections do not require schema access.
+`meka-0.98.0.json` was captured from Meka `0.98.0`, commit `1ecc0d45d581b9731ae266d953cbd7bc3122e3c5`, through `/v1/openapi.json` with `[serve].docs = true`. The generated REST types are committed in `web/src/api/schema.d.ts`; runtime connections do not require schema access.
 
-Meka Studio requires Meka 0.97.0 or newer and refuses older servers when it connects. Compared with 0.68.0, the 0.70.0 and 0.71.0 APIs change these shapes the client used:
+Meka Studio requires Meka 0.98.0 or newer and refuses older servers when it connects. Compared with 0.68.0, the 0.70.0 and 0.71.0 APIs change these shapes the client used:
 
 - `/v1/info` no longer reports `vision`; each `/v1/profiles` entry does.
 - `/v1/sessions/{id}/context` no longer reports `used_percent`. The client divides `used` by `window`, rounding down as Meka did.
@@ -177,18 +177,34 @@ Meka Studio requires Meka 0.97.0 or newer and refuses older servers when it conn
 
 0.97.1 changes nothing in the HTTP API: its schema differs from 0.97.0's only in its version, so the baseline stays 0.97.0.
 
-0.97.2 changes no shape either: its schema too differs from 0.97.0's only in its version. It no longer skips `schedule.fired` when a session takes a fire before the fire is announced. The desktop app comes with 0.97.2.
+0.97.2 changes no shape either: its schema too differs from 0.97.0's only in its version. It no longer skips `schedule.fired` when a session takes a fire before the fire is announced.
+
+0.97.3 changes nothing in the HTTP API.
+
+0.98.0 changes no shape: its schema differs from 0.97.0's only in its version and descriptions. It takes these, which the Providers page offers, and the client therefore requires it:
+
+- Two backends reach Gemini. `gemini-interactions` takes an API key, `reasoning_summary`, and `parameters`, whose sampling settings go inside `generation_config`. `google-ai-subscription` signs in through the browser, with a code to paste as Claude's does, and its profiles take neither `effort`, which the model id carries, nor `parameters`.
+- `deferred_tools` takes `indirect` too, and `openai-chat-completions` reads the key. `native` is a `422` on that backend and on `google-ai-subscription`, so the form leaves it out there. A profile and its fallbacks use `indirect` together or not at all; Meka refuses a change that would mix them, naming `config.toml` as the place to change a chain at once.
+- Under `indirect` the agent calls a loaded tool through `tool_call`. Its events and the history carry the call as the model made it, so the client labels it by the tool its `name` holds, while `approval.requested` and a background task name that tool themselves.
+- A deferred tool the agent calls before loading it is an error result, where 0.97 ran it. A schedule's gate cannot name `tool_call`; Meka refuses it, saying to name the tool itself.
+- A reply cut while the agent writes a call no longer announces the call as `tool_call.executing`. The live turn shows it as composing until the turn ends. The history keeps it on a reply marked `cut`, whose calls the client leaves out, since they never ran.
+- A `google-ai-subscription` sign-in makes two more requests once its code is exchanged, and either can end it, as can an account with no Cloud Code project. A `422` or `502` does not say whether the sign-in still waits for a code, so the client reads its state after one, and offers to start again once it has failed or is gone.
+- A turn that ends because its `google-ai-subscription` account was signed in to again is a `422` `invalid-body`, which the client shows as any failed turn.
+- `GET /v1/sessions/{id}/tools` lists `tool_load`, `tool_search`, and `tool_call` only while a request has them.
+- The export archive is format 33, and 0.98.0 brings an older archive forward on import.
+
+The desktop app comes with 0.98.0.
 
 `tool_call.completed` still carries `change`, the whole text a file, memory, or skill change left before and after, which can run to megabytes. The SSE parser therefore skips data past 2,000,000 characters and keeps the frame's id, so a reconnect cannot replay it. A skipped tool completion keeps its call, outcome, and correlation from the ends of its JSON, and other skipped events become a notice.
 
 The feed's 409 covers `session-not-loaded`: a token with only `sessions:r` does not load a session by attaching. The client then shows the saved conversation and retries the feed until the server loads the session. `POST /compact` runs as a turn on the feed, with `source: "compaction"` on `turn.started`; the client shows it as compacting and does not notify when it ends.
 
-Schema capture is a manual maintenance step. Choose a disposable Meka instance with `[serve].docs = true`, confirm its version, and download its schema. For a 0.97.0 instance listening on port 8081:
+Schema capture is a manual maintenance step. Choose a disposable Meka instance with `[serve].docs = true`, confirm its version, and download its schema. For a 0.98.0 instance listening on port 8081:
 
 ```sh
-curl --fail --silent --show-error http://127.0.0.1:8081/v1/openapi.json --output docs/api/meka-0.97.0.json
+curl --fail --silent --show-error http://127.0.0.1:8081/v1/openapi.json --output docs/api/meka-0.98.0.json
 cd web
-npx prettier --write ../docs/api/meka-0.97.0.json
+npx prettier --write ../docs/api/meka-0.98.0.json
 npm run api:generate
 ```
 

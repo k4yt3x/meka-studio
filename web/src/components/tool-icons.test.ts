@@ -4,7 +4,8 @@ import { toolIconKey, toolIcons } from './tool-icons';
 
 const icon = (name: string) => toolIcons[toolIconKey(name)];
 
-// Meka 0.84.0: src/tools/registry.rs::BUILTIN_TOOL_NAMES, plus context_replace, which it leaves out.
+// Meka 0.98.0: crates/meka-tools/src/registry.rs::BUILTIN_TOOL_NAMES, plus context_replace, which
+// it leaves out.
 const builtins = [
   'agent_delete',
   'agent_followup',
@@ -59,6 +60,7 @@ const builtins = [
   'skill_write',
   'task_cancel',
   'task_list',
+  'tool_call',
   'tool_load',
   'tool_search',
   'web_fetch',

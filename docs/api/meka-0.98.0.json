@@ -4,7 +4,7 @@
     "title": "Meka HTTP API",
     "description": "Service-to-service API for driving Meka agent turns programmatically. Mirrors the wire format described in the HTTP API docs. A field that has no value is omitted from every response and event, never sent as `null`.",
     "license": { "name": "AGPL-3.0-or-later" },
-    "version": "0.97.0"
+    "version": "0.98.0"
   },
   "paths": {
     "/v1/accounts": {
@@ -483,7 +483,7 @@
             }
           },
           "422": {
-            "description": "No code in what was pasted, another login's state, or an exchange the authorization server rejected; or `config.toml` holds something startup would refuse, which refuses every write until it is repaired",
+            "description": "No code in what was pasted, another login's state, a login a server rejected (the code's exchange, or on `google-ai-subscription` the token refresh or the read of the account's project after it), or an account with no Cloud Code project; or `config.toml` holds something startup would refuse, which refuses every write until it is repaired",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
@@ -495,7 +495,7 @@
             }
           },
           "502": {
-            "description": "The token exchange got no answer Meka can read, or the login lapsed; the reason is in the Meka log",
+            "description": "A request of the login got no answer Meka can use, or the login lapsed; the reason is in the Meka log",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
@@ -4714,7 +4714,7 @@
         "properties": {
           "code": {
             "type": "string",
-            "description": "What the browser gave: the code Anthropic's page shows, as shown, or the callback URL a\n`chatgpt-subscription` login sent the browser to."
+            "description": "What the browser gave: the code the vendor's page shows, as shown, or the callback URL a\n`chatgpt-subscription` login sent the browser to."
           }
         },
         "additionalProperties": false
@@ -5076,7 +5076,7 @@
           },
           "client_id": {
             "type": ["string", "null"],
-            "description": "The OAuth client id, read by the two subscription backends alone."
+            "description": "The OAuth client id, read by the subscription backends alone."
           },
           "interleaved_thinking": {
             "type": ["boolean", "null"],
@@ -5084,13 +5084,13 @@
           },
           "max_tool_name_bytes": {
             "type": ["integer", "null"],
-            "description": "The longest tool name the endpoint takes, in bytes, read by the three API-key backends.",
+            "description": "The longest tool name the endpoint takes, in bytes, read by the four API-key backends.",
             "minimum": 0
           },
           "name": { "type": "string" },
           "oauth_token_url": {
             "type": ["string", "null"],
-            "description": "The OAuth token endpoint, read by the two subscription backends alone."
+            "description": "The OAuth token endpoint, read by the subscription backends alone."
           },
           "prompt_cache_key": {
             "type": ["boolean", "null"],
@@ -5650,7 +5650,7 @@
           "authorization_url": { "type": "string", "description": "The URL the person opens." },
           "completes_with": {
             "type": "string",
-            "description": "What the person brings back and the client posts as `code`: `code`, the one Anthropic's\npage shows after the login, or `callback_url`, the address the browser was sent to."
+            "description": "What the person brings back and the client posts as `code`: `code`, the one the vendor's\npage shows after the login, or `callback_url`, the address the browser was sent to."
           },
           "expires_at": { "type": "string", "description": "When the login lapses, RFC 3339." },
           "listening": {

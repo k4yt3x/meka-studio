@@ -22,6 +22,8 @@ import {
   backendLabel,
   createAccountBody,
   createProfileBody,
+  deferredToolsValues,
+  exampleModel,
   isSubscription,
   parametersProblem,
   patchProfileBody,
@@ -709,11 +711,7 @@ function ProfileForm({
               spellCheck={false}
               value={draft.model}
               onChange={(event) => set({ model: event.target.value })}
-              placeholder={
-                backend?.startsWith('openai') || backend === 'chatgpt-subscription'
-                  ? 'gpt-6-astra'
-                  : 'claude-opus-5-5'
-              }
+              placeholder={exampleModel(backend)}
             />
           </Field>
           {(draft.fallbacks.length > 0 || others.length > 0) && (
@@ -758,17 +756,18 @@ function ProfileForm({
             {count('context_window', 'Context window')}
             {count('max_output_tokens', 'Max output tokens')}
             {count('max_request_bytes', 'Max request bytes')}
-            <Field label="Effort">
-              <input
-                list="profile-effort"
-                placeholder="Default"
-                value={draft.effort}
-                onChange={(event) => set({ effort: event.target.value })}
-              />
-            </Field>
+            {reads('effort') && (
+              <Field label="Effort">
+                <input
+                  list="profile-effort"
+                  placeholder="Default"
+                  value={draft.effort}
+                  onChange={(event) => set({ effort: event.target.value })}
+                />
+              </Field>
+            )}
             {tristate('vision', 'Images')}
-            {reads('deferred_tools') &&
-              choice('deferred_tools', 'Deferred tools', ['native', 'append'])}
+            {choice('deferred_tools', 'Deferred tools', deferredToolsValues(backend))}
             {reads('thinking') && choice('thinking', 'Thinking', ['adaptive', 'budgeted', 'off'])}
             {reads('thinking_budget') &&
               (draft.thinking === 'budgeted' || draft.thinking_budget) &&
@@ -799,7 +798,12 @@ function ProfileForm({
                   <textarea
                     spellCheck={false}
                     rows={4}
-                    placeholder='{"temperature": 0.6}'
+                    // The Interactions API takes its sampling settings inside an object.
+                    placeholder={
+                      backend === 'gemini-interactions'
+                        ? '{"generation_config": {"temperature": 0.6}}'
+                        : '{"temperature": 0.6}'
+                    }
                     value={draft.parameters}
                     onChange={(event) => set({ parameters: event.target.value })}
                   />

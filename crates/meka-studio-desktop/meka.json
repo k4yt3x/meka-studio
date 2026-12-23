@@ -1,18 +1,18 @@
 {
-  "version": "0.97.2",
+  "version": "0.98.0",
   "url": "https://github.com/k4yt3x/meka/releases/download/{version}/{file}",
   "assets": {
     "x86_64-unknown-linux-gnu": {
       "file": "meka-linux-amd64.tar.gz",
-      "sha256": "2faafc291b1b1584bc7a5579ca20881df1af66797e332da865badc423d99b3ef"
+      "sha256": "1093b73d5a571c532dacb3de83d75f307bca33d48979035f07414c9bf99d4c1d"
     },
     "x86_64-pc-windows-msvc": {
       "file": "meka-windows-amd64.zip",
-      "sha256": "9f901c323aa7a2d410e45256030841a33c0e5560aa7b907f0b0d3300e8cd2b0f"
+      "sha256": "9eaddc58726a200473d6f3a989eab2f6fb67ccb986bc8d182bb0c254d7d70744"
     },
     "aarch64-apple-darwin": {
       "file": "meka-macos-arm64.tar.gz",
-      "sha256": "d4528089c236e6fe6a85486cbeb797ba5f7661394cfd411d1f439308d3293f7f"
+      "sha256": "81738bd64da38528612273f5889bd327afa104f550c8c7796620e1397a9ab6cc"
     }
   }
 }

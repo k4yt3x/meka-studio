@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ExternalLink } from 'lucide-react';
 import { useAction } from '../components/actions';
 import { useConnection, useResource } from '../connections/context';
-import type { Schema } from '../api/client';
+import { ApiError, type Schema } from '../api/client';
 import { Button } from '../components/ui/button';
 import { ErrorNotice, Field } from '../components/common';
 
@@ -28,6 +28,9 @@ export function BrowserLogin({
   const [code, setCode] = useState('');
   const status = useResource<Schema['LoginStatus']>(path, undefined, started.listening, 2000);
   const state = status.data?.status;
+  // Meka knows no login by this id once it has lapsed or another has taken its place.
+  const gone =
+    state !== 'completed' && status.error instanceof ApiError && status.error.status === 404;
   // Completed once, whether the paste or Meka's own listener got there first.
   const finished = useRef(false);
   useEffect(() => {
@@ -39,18 +42,31 @@ export function BrowserLogin({
     event.preventDefault();
     await action.run(async () => {
       if (!api) return;
-      await api.mutate('POST', path, {
-        code: code.trim(),
-      } satisfies Schema['CompleteLoginRequest']);
+      try {
+        await api.mutate('POST', path, {
+          code: code.trim(),
+        } satisfies Schema['CompleteLoginRequest']);
+      } catch (error) {
+        // A paste Meka reads no code in leaves the login waiting for another, and a code the
+        // provider rejects ends it: only the login's own state tells them apart.
+        await status.refetch();
+        throw error;
+      }
       finished.current = true;
       await onDone();
     });
   }
   const pasteUrl = started.completes_with === 'callback_url';
-  if (state === 'failed')
+  if (state === 'failed' || gone)
     return (
       <div className="form-stack">
-        <ErrorNotice error={new Error(status.data?.error ?? 'The sign-in did not complete.')} />
+        <ErrorNotice
+          error={
+            gone
+              ? new Error('This sign-in has ended.')
+              : new Error(status.data?.error ?? 'The sign-in did not complete.')
+          }
+        />
         <div className="actions">
           <Button onClick={onRestart}>Start again</Button>
         </div>

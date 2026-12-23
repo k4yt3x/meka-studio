@@ -1303,7 +1303,7 @@ export interface components {
     /** @description The body of `POST /v1/accounts/{name}/login/{login_id}`. */
     CompleteLoginRequest: {
       /**
-       * @description What the browser gave: the code Anthropic's page shows, as shown, or the callback URL a
+       * @description What the browser gave: the code the vendor's page shows, as shown, or the callback URL a
        *     `chatgpt-subscription` login sent the browser to.
        */
       code: string;
@@ -1556,14 +1556,14 @@ export interface components {
       backend: string;
       /** @description The API base URL; omitted, the backend's own applies. */
       base_url?: string | null;
-      /** @description The OAuth client id, read by the two subscription backends alone. */
+      /** @description The OAuth client id, read by the subscription backends alone. */
       client_id?: string | null;
       /** @description Whether to send the interleaved-thinking beta, read by `anthropic-messages` alone. */
       interleaved_thinking?: boolean | null;
-      /** @description The longest tool name the endpoint takes, in bytes, read by the three API-key backends. */
+      /** @description The longest tool name the endpoint takes, in bytes, read by the four API-key backends. */
       max_tool_name_bytes?: number | null;
       name: string;
-      /** @description The OAuth token endpoint, read by the two subscription backends alone. */
+      /** @description The OAuth token endpoint, read by the subscription backends alone. */
       oauth_token_url?: string | null;
       /** @description Whether to send `prompt_cache_key`, read by `openai-responses` alone. */
       prompt_cache_key?: boolean | null;
@@ -1991,7 +1991,7 @@ export interface components {
       /** @description The URL the person opens. */
       authorization_url: string;
       /**
-       * @description What the person brings back and the client posts as `code`: `code`, the one Anthropic's
+       * @description What the person brings back and the client posts as `code`: `code`, the one the vendor's
        *     page shows after the login, or `callback_url`, the address the browser was sent to.
        */
       completes_with: string;
@@ -3837,7 +3837,7 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
-      /** @description No code in what was pasted, another login's state, or an exchange the authorization server rejected; or `config.toml` holds something startup would refuse, which refuses every write until it is repaired */
+      /** @description No code in what was pasted, another login's state, a login a server rejected (the code's exchange, or on `google-ai-subscription` the token refresh or the read of the account's project after it), or an account with no Cloud Code project; or `config.toml` holds something startup would refuse, which refuses every write until it is repaired */
       422: {
         headers: {
           [name: string]: unknown;
@@ -3855,7 +3855,7 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
-      /** @description The token exchange got no answer Meka can read, or the login lapsed; the reason is in the Meka log */
+      /** @description A request of the login got no answer Meka can use, or the login lapsed; the reason is in the Meka log */
       502: {
         headers: {
           [name: string]: unknown;

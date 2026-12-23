@@ -1,6 +1,6 @@
 import { record } from './events';
 
-// Meka 0.97.0: crates/meka-tools/src/tools.rs::resolve_primary_param. History carries inputs, but
+// Meka 0.98.0: crates/meka-tools/src/tools.rs::resolve_primary_param. History carries inputs, but
 // not the display summaries Meka resolves from them.
 const primaryKeys: Readonly<Record<string, string>> = {
   agent_delete: 'id',
@@ -45,6 +45,7 @@ const primaryKeys: Readonly<Record<string, string>> = {
   skill_read: 'name',
   skill_write: 'name',
   skill_search: 'pattern',
+  tool_call: 'name',
   tool_load: 'name',
   tool_search: 'query',
   web_fetch: 'url',

@@ -1,24 +1,67 @@
 import type { Schema } from '../api/client';
 import type { ProviderOrder } from '../connections/storage';
 
+/** Meka's backends, each with the model `meka profile add` suggests on it in Meka 0.98.0. */
 export const BACKENDS = [
-  { id: 'anthropic-messages', label: 'Anthropic Messages API', subscription: false },
-  { id: 'claude-subscription', label: 'Claude subscription', subscription: true },
-  { id: 'openai-responses', label: 'OpenAI Responses API', subscription: false },
-  { id: 'openai-chat-completions', label: 'OpenAI Chat Completions API', subscription: false },
-  { id: 'chatgpt-subscription', label: 'ChatGPT subscription', subscription: true },
+  {
+    id: 'anthropic-messages',
+    label: 'Anthropic Messages API',
+    subscription: false,
+    model: 'claude-opus-5-6',
+  },
+  {
+    id: 'claude-subscription',
+    label: 'Claude subscription',
+    subscription: true,
+    model: 'claude-opus-5-6',
+  },
+  {
+    id: 'openai-responses',
+    label: 'OpenAI Responses API',
+    subscription: false,
+    model: 'gpt-6.3-astra',
+  },
+  {
+    id: 'openai-chat-completions',
+    label: 'OpenAI Chat Completions API',
+    subscription: false,
+    model: 'gpt-6.3-astra',
+  },
+  {
+    id: 'chatgpt-subscription',
+    label: 'ChatGPT subscription',
+    subscription: true,
+    model: 'gpt-6.3-astra',
+  },
+  {
+    id: 'gemini-interactions',
+    label: 'Gemini Interactions API',
+    subscription: false,
+    model: 'gemini-4-neon',
+  },
+  {
+    id: 'google-ai-subscription',
+    label: 'Google AI subscription',
+    subscription: true,
+    model: 'gemini-4-neon-high',
+  },
 ] as const;
 
 export function backendLabel(backend: string | null | undefined) {
   return BACKENDS.find((entry) => entry.id === backend)?.label ?? backend ?? 'Unknown backend';
+}
+/** A model to name as an example on `backend`, or on the first one where it is not known. */
+export function exampleModel(backend: string | null | undefined) {
+  return (BACKENDS.find((entry) => entry.id === backend) ?? BACKENDS[0]).model;
 }
 /** A subscription signs in through the browser; every other backend takes an API key. */
 export function isSubscription(backend: string | null | undefined) {
   return BACKENDS.some((entry) => entry.id === backend && entry.subscription);
 }
 
-// Meka 0.97.0: crates/meka-base/src/config.rs::Backend::reads_account_key and reads_profile_key.
-// Meka refuses a key the backend never reads, so the forms offer only these.
+// Meka 0.98.0: crates/meka-base/src/config.rs::Backend::reads_account_key, reads_profile_key and
+// loads_deferred_tools_natively. Meka refuses a key the backend never reads, and `native` where it
+// has no way of its own to load a tool, so the forms offer only these.
 export function readsAccountKey(backend: string, key: string) {
   if (key === 'client_id' || key === 'oauth_token_url') return isSubscription(backend);
   if (key === 'interleaved_thinking') return backend === 'anthropic-messages';
@@ -32,13 +75,22 @@ export function readsProfileKey(backend: string | null | undefined, key: string)
   if (key === 'thinking' || key === 'thinking_budget')
     return backend === 'anthropic-messages' || backend === 'claude-subscription';
   if (key === 'cache_control') return backend === 'anthropic-messages';
-  if (key === 'encrypted_reasoning' || key === 'reasoning_summary')
-    return backend === 'openai-responses';
+  if (key === 'encrypted_reasoning') return backend === 'openai-responses';
+  if (key === 'reasoning_summary')
+    return backend === 'openai-responses' || backend === 'gemini-interactions';
   if (key === 'cyber_access_program') return backend === 'chatgpt-subscription';
-  if (key === 'deferred_tools') return backend !== 'openai-chat-completions';
+  // A Google AI subscription's model id carries its effort, as `gemini-4-neon-high` does.
+  if (key === 'effort') return backend !== 'google-ai-subscription';
   // The subscriptions send their official client's request, which takes no fields of the user's.
   if (key === 'parameters') return !isSubscription(backend);
   return true;
+}
+
+/** The ways a profile on `backend` can carry the tools the agent has not loaded. */
+export function deferredToolsValues(backend: string | null | undefined) {
+  return backend === 'openai-chat-completions' || backend === 'google-ai-subscription'
+    ? ['append', 'indirect']
+    : ['native', 'append', 'indirect'];
 }
 
 /** What is wrong with request parameters typed as `text`, if anything: they are a JSON object. */
@@ -121,14 +173,17 @@ export function profileDraft(profile?: Schema['ProfileDetailView']): ProfileDraf
   };
 }
 
-/** The settings a draft states for `backend`, typed; one it leaves blank or the backend never
- * reads is absent. */
+/** The settings a draft states for `backend`, typed; one it leaves blank, or the backend never
+ * reads or does not take as it stands, is absent. */
 function settings(draft: ProfileDraft, backend: string | null | undefined): Settings {
   const stated: Settings = {};
   for (const key of counts)
     if (draft[key].trim() && readsProfileKey(backend, key)) stated[key] = Number(draft[key]);
   for (const key of words)
     if (draft[key].trim() && readsProfileKey(backend, key)) stated[key] = draft[key].trim();
+  // One picked for another account's backend, which the form shows as Default on this one.
+  if (stated.deferred_tools && !deferredToolsValues(backend).includes(stated.deferred_tools))
+    delete stated.deferred_tools;
   for (const key of switches)
     if (draft[key] && readsProfileKey(backend, key)) stated[key] = draft[key] === 'true';
   if (draft.parameters.trim() && readsProfileKey(backend, 'parameters')) {

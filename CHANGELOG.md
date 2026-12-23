@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Accounts for Gemini, by an API key or a Google AI subscription.
+- A profile's deferred tools can be `indirect`, and can be set on OpenAI Chat Completions.
+
+### Changed
+
+- **Breaking:** Meka Studio requires Meka 0.98.0 or newer.
+- The desktop app comes with Meka 0.98.0.
+
+### Fixed
+
+- A tool the agent calls through Meka's `tool_call` keeps its name in saved turns.
+- A sign-in that a rejected code ended offers to start again, not to finish.
+
+### Security
+
+- GHSA-mc5p-3gj7-h877: es-toolkit, under diagrams, moves to 1.54.0.
+
 ## [0.51.1] - 2026-12-08
 
 ### Changed
