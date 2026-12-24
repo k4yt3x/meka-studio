@@ -123,6 +123,8 @@ export class ApiClient {
      * the page's connections are few; without it, each feed is a request of its own.
      */
     private feeds?: FeedFollower,
+    /** Each response as it comes, whatever it says, before it is read. */
+    private heard: (response: Response) => void = () => {},
   ) {
     this.base = base.replace(/\/+$/, '') + '/';
   }
@@ -225,6 +227,7 @@ export class ApiClient {
         throw this.connectionFailure(error, sequence);
       }
       signal.throwIfAborted();
+      this.heard(response);
       this.responses.set(response, { sequence, signal });
       if (response.ok || (path.endsWith('/health/ready') && response.status === 503)) {
         if (options.accept === 'text/event-stream') this.reportConnection(true, sequence);

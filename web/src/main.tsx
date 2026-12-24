@@ -22,7 +22,11 @@ import { WindowControls } from './components/window-controls';
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
 });
-const runtime = new ConnectionRuntime(browserStorage(), queryClient);
+const runtime = new ConnectionRuntime(
+  browserStorage(),
+  queryClient,
+  document.querySelector<HTMLMetaElement>('meta[name="x-meka-studio-interface"]')?.content,
+);
 const rootRoute = createRootRoute({
   component: () => <App runtime={runtime} />,
   notFoundComponent: () => (

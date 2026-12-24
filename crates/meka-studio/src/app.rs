@@ -213,6 +213,10 @@ pub(crate) fn router(app: &App) -> anyhow::Result<Router> {
             headers,
             web::security_headers,
         ))
+        .layer(middleware::from_fn_with_state(
+            web::Run::new()?,
+            web::identify,
+        ))
         .layer(TraceLayer::new_for_http())
         .with_state(app.clone()))
 }

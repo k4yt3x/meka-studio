@@ -383,6 +383,12 @@ progress:where(:not([data-surface^='monaco'] *)) {
   flex-shrink: 0;
   color: var(--danger);
 }
+.connection-banner[data-kind='updated'] {
+  border-bottom-color: var(--accent);
+}
+.connection-banner[data-kind='updated'] > svg {
+  color: var(--accent);
+}
 .connection-banner-message {
   display: flex;
   gap: 6px;

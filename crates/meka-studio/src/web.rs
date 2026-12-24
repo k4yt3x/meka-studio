@@ -2,17 +2,18 @@
 //! builds). The build writes a Brotli and a gzip copy beside each text file, which are served to a
 //! browser that takes them. Files under `assets/` carry a hash of their content in their names and
 //! are cached for good; everything else is checked every time. Every response carries headers that
-//! keep the browser to what the interface needs.
+//! keep the browser to what the interface needs, and that say which start of the server answered
+//! and which build of the interface it has, so an open page knows when to reload.
 
-use std::sync::Arc;
+use std::{fmt::Write as _, sync::Arc};
 
 use axum::{
     extract::{Request, State},
     http::{HeaderMap, HeaderName, HeaderValue, StatusCode, Uri, header},
     middleware::Next,
-    response::{IntoResponse, Response},
+    response::{Html, IntoResponse, Response},
 };
-use rust_embed::RustEmbed;
+use rust_embed::{Metadata, RustEmbed};
 
 use crate::error::ApiError;
 
@@ -94,6 +95,57 @@ pub(crate) async fn security_headers(
     response
 }
 
+/// The header, and the page's `meta`, that say which build of the interface the server has.
+const INTERFACE: HeaderName = HeaderName::from_static("x-meka-studio-interface");
+
+/// The header that says which start of the server answered.
+const RUN: HeaderName = HeaderName::from_static("x-meka-studio-run");
+
+/// Which start of the server this is: another each time.
+#[derive(Clone)]
+pub(crate) struct Run(HeaderValue);
+
+impl Run {
+    pub(crate) fn new() -> anyhow::Result<Self> {
+        let id = uuid::Uuid::new_v4().simple().to_string();
+        Ok(Self(HeaderValue::from_str(&id)?))
+    }
+}
+
+/// Says on a response which start of the server answered, and which interface it has.
+pub(crate) async fn identify(State(run): State<Run>, request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert(RUN, run.0);
+    if let Some(id) = Web::get("index.html")
+        .and_then(|index| HeaderValue::from_str(&interface_id(&index.metadata)).ok())
+    {
+        headers.insert(INTERFACE, id);
+    }
+    response
+}
+
+/// Which build of the interface `index`, its `index.html`, is of: the start of its SHA-256. The
+/// index names the scripts and styles, whose names carry a hash of what they hold, the names of
+/// those they load among it, so a change to any of them changes the index too. The same source
+/// builds to the same index, and a debug build's changes with the files on disk.
+fn interface_id(index: &Metadata) -> String {
+    let hash = index.sha256_hash();
+    hash.iter().take(8).fold(String::new(), |mut id, byte| {
+        let _ = write!(id, "{byte:02x}");
+        id
+    })
+}
+
+/// The page `html`, told that it is of the interface `id`.
+fn stamped(html: &str, id: &str) -> String {
+    html.replacen(
+        "</head>",
+        &format!("  <meta name=\"{INTERFACE}\" content=\"{id}\" />\n  </head>"),
+        1,
+    )
+}
+
 /// Whether the interface was built into this binary.
 pub(crate) fn is_built() -> bool {
     Web::get("index.html").is_some()
@@ -122,6 +174,11 @@ pub(crate) async fn serve(uri: Uri, headers: HeaderMap) -> Response {
         }
         return (StatusCode::NOT_FOUND, "No such file.").into_response();
     };
+    if file == "index.html" {
+        let html = String::from_utf8_lossy(&original.data);
+        let page = stamped(&html, &interface_id(&original.metadata));
+        return ([(header::CACHE_CONTROL, "no-cache")], Html(page)).into_response();
+    }
     let accepts = headers
         .get(header::ACCEPT_ENCODING)
         .and_then(|value| value.to_str().ok())
@@ -167,4 +224,18 @@ pub(crate) async fn serve(uri: Uri, headers: HeaderMap) -> Response {
             .insert(header::CONTENT_ENCODING, HeaderValue::from_static(encoding));
     }
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_page_says_which_interface_it_is_of() {
+        let html = "<html>\n  <head>\n    <title>x</title>\n  </head>\n  <body></head></body>";
+        assert_eq!(
+            stamped(html, "0123"),
+            "<html>\n  <head>\n    <title>x</title>\n    <meta name=\"x-meka-studio-interface\" content=\"0123\" />\n  </head>\n  <body></head></body>",
+        );
+    }
 }

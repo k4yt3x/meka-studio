@@ -27,7 +27,11 @@ function hasDotSegment(path: string): boolean {
  * Requests are same-origin, signed in by the cookie; a 401 means the sign-in ended.
  */
 export class GatewayClient {
-  constructor(private unauthorized: () => void = () => {}) {}
+  constructor(
+    private unauthorized: () => void = () => {},
+    /** Each response as it comes, whatever it says, before it is read. */
+    private heard: (response: Response) => void = () => {},
+  ) {}
 
   url(path: string, query?: Query): string {
     if (!path.startsWith('/api/') || /[?#\\]/.test(path) || hasDotSegment(path))
@@ -79,6 +83,7 @@ export class GatewayClient {
       if (signal?.aborted) throw error;
       throw new ConnectionError(error);
     }
+    this.heard(response);
     if (response.ok) return response;
     let problem: Partial<Schema['ProblemDetail']> = {};
     try {

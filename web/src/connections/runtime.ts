@@ -29,6 +29,28 @@ export interface RuntimeState {
   /** Why this page was signed out, for the sign-in page to say. */
   notice?: string;
   connectionIssue?: 'offline' | 'checking';
+  /** Whether Meka Studio has another build of the interface than this page, which should reload. */
+  outdated?: boolean | undefined;
+}
+/** What Meka says of itself, refused where this page could not work with it. */
+async function mekaInfo(api: ApiClient, signal?: AbortSignal) {
+  const info = await api.get<Schema['InfoResponse']>('/v1/info', undefined, signal);
+  signal?.throwIfAborted();
+  if (
+    !info ||
+    !Array.isArray(info.scopes) ||
+    !info.scopes.every((scope) => typeof scope === 'string') ||
+    typeof info.version !== 'string' ||
+    typeof info.default_permission !== 'string' ||
+    !Array.isArray(info.enabled_permissions) ||
+    !info.enabled_permissions.every((permission) => typeof permission === 'string')
+  )
+    throw new Error('Meka did not answer with a supported discovery response.');
+  if (!supportsVersion(info.version))
+    throw new Error(
+      `This server runs Meka ${info.version}. This Meka Studio needs Meka ${minimumVersion} or newer.`,
+    );
+  return info;
 }
 /**
  * What the connection banner names: this device, or in the desktop app, whose server runs in the
@@ -78,13 +100,19 @@ export class ConnectionRuntime {
   private forgetting = new Set<() => void>();
   private guards = new Set<() => string | undefined>();
   private synced: string | undefined;
+  /** Which start of Meka Studio answered last. */
+  private run: string | undefined;
+  private outdated = false;
   constructor(
     readonly storage: BrowserStorage,
     readonly queries: QueryClient,
+    /** The interface this page is of, as Meka Studio marked it; none from Vite's server. */
+    private readonly own?: string,
   ) {
     this.notifications = new BrowserNotifications(this);
-    this.gateway = new GatewayClient(() =>
-      this.signedOut('Your sign-in ended. Sign in again to continue.'),
+    this.gateway = new GatewayClient(
+      () => this.signedOut('Your sign-in ended. Sign in again to continue.'),
+      (response) => this.heard(response),
     );
     this.feeds = new FeedChannel(this.gateway, () => this.streamHeaders());
   }
@@ -102,8 +130,46 @@ export class ConnectionRuntime {
   };
   getSnapshot = () => this.state;
   private publish(state: RuntimeState) {
-    this.state = state;
+    this.state = { ...state, outdated: this.outdated || undefined };
     for (const listener of this.listeners) listener();
+  }
+  /**
+   * Takes what each of Meka Studio's responses says of it: the build of the interface it has,
+   * another than this page's once it was upgraded or rolled back, and which start of it answered,
+   * another once it restarted, so what it said of itself is read again. A response without them is
+   * a proxy's in front of it.
+   */
+  private heard(response: Response) {
+    const has = response.headers.get('X-Meka-Studio-Interface');
+    if (has && this.own && (has !== this.own) !== this.outdated) {
+      this.outdated = has !== this.own;
+      this.publish(this.state);
+    }
+    const run = response.headers.get('X-Meka-Studio-Run');
+    if (!run || run === this.run) return;
+    // The first one finds nothing read yet.
+    this.run = run;
+    void this.queries.invalidateQueries({ queryKey: ['gateway'] });
+  }
+  /**
+   * Reads again what Meka says of itself, as it may have come back as another version or with
+   * other settings. One this page cannot work with, or with other rights, is connected to anew.
+   */
+  private async refreshInfo(api: ApiClient) {
+    const before = this.state.info;
+    let info: Schema['InfoResponse'];
+    try {
+      info = await mekaInfo(api);
+    } catch (error) {
+      // Not answering says nothing of what it is, and shows by itself.
+      if (error instanceof ConnectionError || error instanceof ApiError) return;
+      if (this.state.api === api) void this.establish();
+      return;
+    }
+    if (this.state.api !== api || JSON.stringify(info) === JSON.stringify(before)) return;
+    if (info.scopes.join() !== before?.scopes.join()) return void this.establish();
+    this.publish({ ...this.state, info });
+    void this.queries.invalidateQueries();
   }
   /** Retires the Meka client and its controller. */
   private release() {
@@ -324,24 +390,10 @@ export class ConnectionRuntime {
       },
       () => this.streamHeaders(),
       sharesConnections() ? this.feeds : undefined,
+      (response) => this.heard(response),
     );
     try {
-      const info = await api.get<Schema['InfoResponse']>('/v1/info', undefined, abort.signal);
-      abort.signal.throwIfAborted();
-      if (
-        !info ||
-        !Array.isArray(info.scopes) ||
-        !info.scopes.every((scope) => typeof scope === 'string') ||
-        typeof info.version !== 'string' ||
-        typeof info.default_permission !== 'string' ||
-        !Array.isArray(info.enabled_permissions) ||
-        !info.enabled_permissions.every((permission) => typeof permission === 'string')
-      )
-        throw new Error('Meka did not answer with a supported discovery response.');
-      if (!supportsVersion(info.version))
-        throw new Error(
-          `This server runs Meka ${info.version}. This Meka Studio needs Meka ${minimumVersion} or newer.`,
-        );
+      const info = await mekaInfo(api, abort.signal);
       if (generation !== this.generation) {
         api.dispose();
         return false;
@@ -360,6 +412,7 @@ export class ConnectionRuntime {
           if (this.state.controller === controller) void this.queries.invalidateQueries();
         },
         () => (this.storage.getSnapshot().dataSaver ? DATA_SAVER_PAGE : 100),
+        () => void this.refreshInfo(api),
       );
       this.publish({ auth: 'signed-in', account, connection, api, controller, info, busy: false });
       return true;

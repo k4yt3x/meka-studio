@@ -1541,6 +1541,39 @@ async fn text_is_found_across_a_session_s_pages_of_history() {
 }
 
 #[tokio::test]
+async fn every_answer_says_which_start_and_interface_it_is_from() {
+    let (app, first, _, _dir) = meka_studio().await;
+    let cookie = sign_in(&first).await;
+    let again = router(&app).unwrap();
+    let mut runs = Vec::new();
+    for studio in [&first, &again] {
+        // Meka's answers, a stream, an endpoint an older page may still ask for, and a refusal.
+        for path in [
+            "/meka/v1/echo",
+            "/meka/v1/feed",
+            "/api/gone",
+            "/api/git/status",
+        ] {
+            let request = request("GET", path)
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap();
+            let response = send(studio, request).await;
+            let headers = response.headers();
+            runs.push(headers["x-meka-studio-run"].clone());
+            assert_eq!(
+                headers.contains_key("x-meka-studio-interface"),
+                crate::web::is_built(),
+                "{path}"
+            );
+        }
+    }
+    assert!(runs[..4].iter().all(|run| *run == runs[0]));
+    assert!(runs[4..].iter().all(|run| *run == runs[4]));
+    assert_ne!(runs[0], runs[4]);
+}
+
+#[tokio::test]
 async fn signing_a_device_out_ends_its_open_streams() {
     let (_app, router, _, _dir) = meka_studio().await;
     let cookie = sign_in(&router).await;

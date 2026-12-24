@@ -445,6 +445,7 @@ export class SessionController {
       },
       (frame, news) => this.heard(frame, news),
       this.focused,
+      this.rejoined,
     );
     this.serverHolds++;
     let held = true;
@@ -546,6 +547,8 @@ export class SessionController {
     private invalidated: (id: string) => void = () => {},
     /** How many messages a conversation opens with, and each earlier page holds. */
     private pageSize: () => number = () => 100,
+    /** Once Meka's server feed is followed again after it was lost, as when Meka restarts. */
+    private rejoined: () => void = () => {},
   ) {}
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);

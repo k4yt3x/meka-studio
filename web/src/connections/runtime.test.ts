@@ -33,9 +33,9 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
-function fixture(routes: Record<string, Route>) {
+function fixture(routes: Record<string, Route>, own?: string) {
   const storage = new BrowserStorage(undefined);
-  const runtime = new ConnectionRuntime(storage, new QueryClient());
+  const runtime = new ConnectionRuntime(storage, new QueryClient(), own);
   vi.spyOn(runtime.notifications, 'start').mockReturnValue({ stop: () => {} });
   runtimes.push(runtime);
   const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -118,6 +118,116 @@ it('goes back to signing in when Meka Studio says the sign-in ended', async () =
   await expect(runtime.getSnapshot().api?.get('/v1/memories')).rejects.toThrow();
   expect(runtime.getSnapshot()).toMatchObject({ auth: 'signed-out', notice: expect.any(String) });
   expect(runtime.getSnapshot().api).toBeUndefined();
+});
+
+/** Meka Studio's answers, each from the start and with the interface `server` names as it answers. */
+function served(server: {
+  run?: string | undefined;
+  has?: string | undefined;
+}): Record<string, Route> {
+  const headers = () => ({
+    ...(server.run ? { 'X-Meka-Studio-Run': server.run } : {}),
+    ...(server.has ? { 'X-Meka-Studio-Interface': server.has } : {}),
+  });
+  return Object.fromEntries(
+    Object.entries({
+      ...signedIn,
+      'GET /meka/v1/profiles': () => Response.json({ detail: 'gone' }, { status: 404 }),
+    } satisfies Record<string, Route>).map(([path, route]) => [
+      path,
+      async (url: URL, init: RequestInit | undefined) => {
+        const { status, body } = await (route as Route)(url, init);
+        return new Response(body, { status, headers: headers() });
+      },
+    ]),
+  );
+}
+const outdated = (runtime: ConnectionRuntime) => Boolean(runtime.getSnapshot().outdated);
+
+it('is outdated while Meka Studio has another interface than the page, whatever it answers', async () => {
+  const server: Parameters<typeof served>[0] = { run: 'a', has: 'one' };
+  const { runtime } = fixture(served(server), 'one');
+  await runtime.check();
+  // A proxy in front of it answers for a moment, as it restarts.
+  Object.assign(server, { run: undefined, has: undefined });
+  await runtime.gateway.get('/api/auth/session');
+  expect(outdated(runtime)).toBe(false);
+  // Upgraded: an endpoint the page still asks for is gone, and its refusal says so.
+  Object.assign(server, { run: 'b', has: 'two' });
+  await expect(runtime.getSnapshot().api?.get('/v1/profiles')).rejects.toThrow();
+  expect(outdated(runtime)).toBe(true);
+  // Signing out or in does not bring the page up to date.
+  runtime.signedOut();
+  expect(outdated(runtime)).toBe(true);
+  await runtime.check();
+  expect(outdated(runtime)).toBe(true);
+  // Rolled back, the page is of its interface again.
+  Object.assign(server, { run: 'c', has: 'one' });
+  await runtime.gateway.get('/api/auth/session');
+  expect(outdated(runtime)).toBe(false);
+});
+
+it('is never outdated on a page Meka Studio did not serve', async () => {
+  const { runtime } = fixture(served({ run: 'a', has: 'one' }));
+  await runtime.check();
+  expect(outdated(runtime)).toBe(false);
+});
+
+it('reads what Meka Studio said of itself again once it restarted, not after a lost connection', async () => {
+  const server = { run: 'a', has: 'one' };
+  const { runtime } = fixture(served(server), 'one');
+  await runtime.check();
+  const status = ['gateway', 'device-1', '/api/status', undefined];
+  const stale = () => runtime.queries.getQueryState(status)?.isInvalidated;
+  runtime.queries.setQueryData(status, {});
+  runtime.queries.setQueryData(['meka'], {});
+  await runtime.gateway.get('/api/auth/session');
+  expect(stale()).toBe(false);
+  server.run = 'b';
+  await runtime.gateway.get('/api/auth/session');
+  expect(stale()).toBe(true);
+  expect(runtime.queries.getQueryState(['meka'])?.isInvalidated).toBe(false);
+  expect(outdated(runtime)).toBe(false);
+});
+
+it.each([
+  ['the same', {}, 'kept'],
+  ['another version', { version: '0.99.0', default_permission: 'workspace' }, 'read'],
+  ['other rights', { scopes: ['sessions:r'] }, 'anew'],
+  ['a version too old for the page', { version: '0.97.0' }, 'refused'],
+])('takes Meka coming back as %s', async (_as, change, then) => {
+  let now: Schema['InfoResponse'] = info;
+  let follow: (() => void) | undefined;
+  const feed = () =>
+    new Response(
+      new ReadableStream({ start: (controller) => void (follow = () => controller.close()) }),
+      { headers: { 'Content-Type': 'text/event-stream' } },
+    );
+  vi.useFakeTimers();
+  vi.stubGlobal('performance', { getEntriesByType: () => [{ nextHopProtocol: 'h2' }] });
+  const { runtime } = fixture({
+    ...signedIn,
+    'GET /meka/v1/info': () => Response.json(now),
+    'GET /meka/v1/feed': feed,
+  });
+  await runtime.check();
+  const { controller } = runtime.getSnapshot();
+  controller?.followServer();
+  await vi.advanceTimersByTimeAsync(10);
+  runtime.queries.setQueryData(['meka'], {});
+  now = { ...info, ...change };
+  follow!();
+  await vi.advanceTimersByTimeAsync(3000);
+  const state = runtime.getSnapshot();
+  if (then === 'refused') {
+    expect(state.error).toMatch(/Meka 0\.97\.0/);
+    expect(state.api).toBeUndefined();
+    return;
+  }
+  expect(state.info).toEqual(now);
+  expect(state.controller === controller).toBe(then !== 'anew');
+  if (then !== 'anew')
+    expect(runtime.queries.getQueryState(['meka'])?.isInvalidated).toBe(then === 'read');
 });
 
 it('recovers in place with read-only probes, keeping its cached data', async () => {

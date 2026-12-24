@@ -22,6 +22,8 @@ export class ServerFeed {
     /** Each event as it comes, and whether it is news rather than the backlog Meka joins with. */
     private heard: (frame: SseFrame, news: boolean) => void = () => {},
     private focused = false,
+    /** Once it is followed again after it ended or was lost, as when Meka restarts. */
+    private rejoined: () => void = () => {},
   ) {
     void this.follow();
   }
@@ -47,6 +49,7 @@ export class ServerFeed {
   }
   private async follow() {
     const { signal } = this.abort;
+    let lost = false;
     while (!signal.aborted) {
       const request = (this.request = new AbortController());
       const backlog = this.cursor === undefined ? Date.now() + BACKLOG_MS : 0;
@@ -59,6 +62,8 @@ export class ServerFeed {
           this.focused,
         );
         this.retry = 1000;
+        if (lost) this.rejoined();
+        lost = false;
         await this.read(response, request.signal, backlog);
       } catch (error) {
         if (signal.aborted) return;
@@ -71,6 +76,7 @@ export class ServerFeed {
           error instanceof ApiError ? (error.retryAfter ?? 0) : 0,
         );
       }
+      lost = true;
       await pause(this.retry, signal).catch(() => {});
     }
   }

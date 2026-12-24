@@ -20,12 +20,14 @@ function fixture() {
   const api = { stream, reportConnectionError: (error: unknown) => error } as unknown as ApiClient;
   const changed = vi.fn();
   const heard = vi.fn<(frame: SseFrame, news: boolean) => void>();
+  const rejoined = vi.fn();
   return {
     stream,
     changed,
     heard,
+    rejoined,
     start: () => {
-      const feed = new ServerFeed(api, changed, heard);
+      const feed = new ServerFeed(api, changed, heard, false, rejoined);
       feeds.push(feed);
       return feed;
     },
@@ -70,6 +72,35 @@ it('resumes after the last event it received', async () => {
     expect.any(AbortSignal),
     false,
   );
+});
+
+it('tells that it is followed again once it was lost, not when it joins or the page comes in front', async () => {
+  const open: ApiClient['stream'] = async (_path, _cursor, _attend, signal) => {
+    const body = new ReadableStream({
+      start: (controller) =>
+        signal.addEventListener('abort', () => controller.error(signal.reason)),
+    });
+    return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } });
+  };
+  const f = fixture();
+  f.stream
+    .mockImplementationOnce(open)
+    .mockResolvedValueOnce(events('retry: 1000\n\n'))
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockImplementation(open);
+  const feed = f.start();
+  await vi.advanceTimersByTimeAsync(0);
+  feed.focus(true);
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(f.stream).toHaveBeenCalledTimes(3);
+  expect(f.rejoined).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(f.stream).toHaveBeenCalledTimes(4);
+  expect(f.rejoined).toHaveBeenCalledTimes(1);
+  feed.focus(false);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(f.stream).toHaveBeenCalledTimes(5);
+  expect(f.rejoined).toHaveBeenCalledTimes(1);
 });
 
 it('tells the backlog it joins with apart from news', async () => {

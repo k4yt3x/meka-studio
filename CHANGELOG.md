@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An hourglass marks a session whose turn is over but whose background task still runs.
 - Ctrl+F finds text or a regular expression in the whole session, in browsers too.
 - Ctrl+F pressed again opens the browser's own search.
+- An open page says when Meka Studio was updated, with a button to reload it.
 
 ### Changed
 
@@ -35,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Arguments and Result headings in a tool call look alike.
 - A command that prints a lot at once shows its latest output, with no warning left on screen.
 - A diagram that cannot be drawn no longer makes the page reload.
+- Meka's version and settings show as they are after it restarts, without reloading the page.
 - The editor's right-click menu is readable again, in the colors of the app's own menus.
 
 ### Security
