@@ -47,7 +47,7 @@ See the [captured schema and generation instructions](api/README.md) for the wir
 | GET    | `/v1/sessions/{id}/export`                 | JSON archive download                                                                    |
 | POST   | `/v1/sessions/import`                      | Import a supported JSON session tree                                                     |
 | GET    | `/v1/sessions/{id}/tools`                  | Tool catalog, including nonresident state                                                |
-| GET    | `/v1/tasks`                                | A session's background tasks and outcomes                                                |
+| GET    | `/v1/tasks`                                | A session's background tasks and outcomes, and which sessions have some running          |
 | DELETE | `/v1/tasks/{task_id}`                      | Task cancellation with ownership limitations                                             |
 | GET    | `/v1/schedules`                            | Global and per-session schedule listings                                                 |
 | POST   | `/v1/schedules`                            | One-time and recurring schedules, with supported gates                                   |

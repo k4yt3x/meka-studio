@@ -35,6 +35,7 @@ const status = (
   sessionStatus({
     live: undefined,
     running: false,
+    tasks: false,
     seen,
     selected: false,
     ...patch,
@@ -93,6 +94,21 @@ it('shows read sessions, the open one, and sub-agents plainly', () => {
   expect(status({ record: { ...lastTurn('failed'), parent_id: 'parent' } })).toBe('read');
 });
 
+it('shows background tasks once the turn that started them is over, but not over a failure', () => {
+  const loaded = (outcome: string) => ({ ...lastTurn(outcome), requests_pending: 0 });
+  expect(status({ tasks: true, record: loaded('succeeded') })).toBe('background');
+  expect(status({ tasks: true, record: loaded('canceled') })).toBe('background');
+  expect(status({ tasks: true, record: loaded('failed') })).toBe('failed');
+  // Seen, or open, it still has work under way, a failure among it seen too.
+  expect(status({ tasks: true, selected: true, record: loaded('failed') })).toBe('background');
+  expect(status({ tasks: true, running: true, record: loaded('succeeded') })).toBe('running');
+  expect(status({ tasks: true, record: { requests_pending: 1 } })).toBe('approval');
+});
+it('takes no word of tasks for a session Meka has not loaded, which a crash left listed', () => {
+  expect(status({ tasks: true, record: lastTurn('succeeded') })).toBe('completed');
+  expect(status({ tasks: true, selected: true })).toBe('read');
+});
+
 it('does not show an outcome already seen as news when a later change makes it unread', () => {
   // Seen at 12:00, after the turn ended at 11:00; a profile switch at 12:30 makes it unread.
   expect(
@@ -106,6 +122,8 @@ it('does not show an outcome already seen as news when a later change makes it u
 it('picks the most urgent status of several, read for none', () => {
   expect(mostUrgent([])).toBe('read');
   expect(mostUrgent(['read', 'unread', 'completed'])).toBe('completed');
+  expect(mostUrgent(['completed', 'background', 'read'])).toBe('background');
+  expect(mostUrgent(['background', 'failed'])).toBe('failed');
   expect(mostUrgent(['failed', 'running', 'unread'])).toBe('running');
   expect(mostUrgent(['running', 'approval'])).toBe('approval');
 });

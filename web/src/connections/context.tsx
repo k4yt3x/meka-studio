@@ -26,7 +26,8 @@ export function useResource<T>(
   path: string,
   query?: Query,
   enabled = true,
-  refetchInterval: number | false = 120_000,
+  refetchInterval:
+    number | false | ((query: { state: { data: T | undefined } }) => number | false) = 120_000,
 ) {
   const { api, connection } = useConnection();
   return useQuery({

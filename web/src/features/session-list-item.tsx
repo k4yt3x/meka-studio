@@ -24,6 +24,7 @@ const statusLabels: Record<SessionStatus, string | undefined> = {
   approval: 'Waiting for approval',
   running: 'Running',
   failed: 'Unread, failed',
+  background: 'Background task running',
   completed: 'Unread, finished',
   unread: 'Unread',
   read: undefined,
@@ -34,6 +35,13 @@ const statusShapes: Record<SessionStatus, ReactNode> = {
   approval: <path d="M5 1.1 9.2 8.4H.8Z" fill="currentColor" />,
   running: <path d="M5 1.2a3.8 3.8 0 1 1-3.8 3.8" />,
   failed: <path d="m2.4 2.4 5.2 5.2m0-5.2L2.4 7.6" />,
+  background: (
+    <path
+      d="M1.2.4h7.6v1.3L6 5l2.8 3.3v1.3H1.2V8.3L4 5 1.2 1.7Z"
+      fill="currentColor"
+      stroke="none"
+    />
+  ),
   completed: <path d="m1.5 5.4 2.4 2.4 4.6-5.3" />,
   unread: <circle cx="5" cy="5" r="2.8" fill="currentColor" />,
   read: <circle cx="5" cy="5" r="1.3" fill="currentColor" />,
@@ -48,15 +56,23 @@ export interface PinFocus {
   moved?: Schema['SessionResponse'] | undefined;
 }
 
+/** What `status` says in words, and that the session is unread where the status leaves it out. */
+function statusLabel(status: SessionStatus, unread: boolean) {
+  return status === 'background' && unread
+    ? 'Unread, background task running'
+    : statusLabels[status];
+}
+
 /** What state a session is in, or the most urgent of a folded group's. */
-export function StatusDot({ status }: { status: SessionStatus }) {
+export function StatusDot({ status, unread = false }: { status: SessionStatus; unread?: boolean }) {
+  const label = statusLabel(status, unread);
   return (
     <span
       className="status-dot"
       data-status={status}
-      role={statusLabels[status] ? 'img' : undefined}
-      aria-label={statusLabels[status]}
-      title={statusLabels[status]}
+      role={label ? 'img' : undefined}
+      aria-label={label}
+      title={label}
     >
       <svg viewBox="0 0 10 10" aria-hidden="true">
         {statusShapes[status]}
@@ -73,6 +89,7 @@ export function SessionListItem({
   running,
   subagents,
   status,
+  unread,
   excerpt,
   project,
   pinFocus,
@@ -88,6 +105,8 @@ export function SessionListItem({
   subagents?:
     { shown: boolean; loading: boolean; found: boolean; onToggle: () => void } | undefined;
   status: SessionStatus;
+  /** Whether its title stands out, for what it did since it was last seen. */
+  unread: boolean;
   excerpt?: string | undefined;
   /** The project to name beneath its title, as search results do. */
   project?: string | undefined;
@@ -125,7 +144,7 @@ export function SessionListItem({
   const changed = new Date(session.updated_at);
   const tooltip = [
     title,
-    statusLabels[status],
+    statusLabel(status, unread),
     about,
     Number.isNaN(changed.getTime()) ? undefined : `Changed ${formatWhen(changed)}`,
   ]
@@ -266,16 +285,8 @@ export function SessionListItem({
               }}
             >
               <div className="session-item-title">
-                <StatusDot status={status} />
-                <strong
-                  className={
-                    ['failed', 'completed', 'unread'].includes(status)
-                      ? 'session-unread'
-                      : undefined
-                  }
-                >
-                  {title}
-                </strong>
+                <StatusDot status={status} unread={unread} />
+                <strong className={unread ? 'session-unread' : undefined}>{title}</strong>
                 {session.pinned_at && (
                   <Pin className="session-item-pin" size={11} aria-label="Pinned" />
                 )}

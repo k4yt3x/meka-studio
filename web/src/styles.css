@@ -59,6 +59,7 @@
   --danger: #b42332;
   --warning: #97620c;
   --success: #2f855a;
+  --background-work: #7c3aed;
   --shadow: 0 12px 48px #19264412;
   background: var(--bg);
   color: var(--text);
@@ -81,6 +82,7 @@
   --danger: #ff9ca7;
   --warning: #e5b65e;
   --success: #6cc995;
+  --background-work: #c4a1ff;
   --shadow: 0 12px 48px #0005;
 }
 body {
@@ -2939,6 +2941,9 @@ progress:where(:not([data-surface^='monaco'] *))::-moz-progress-bar {
 }
 .status-dot[data-status='running'] {
   color: var(--success);
+}
+.status-dot[data-status='background'] {
+  color: var(--background-work);
 }
 .status-dot[data-status='running'] svg {
   animation: spin 1.2s linear infinite;

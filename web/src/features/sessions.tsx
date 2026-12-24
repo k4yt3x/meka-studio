@@ -1335,7 +1335,8 @@ function SidePanel({
 }
 
 function SessionDetails({ session, tab }: { session: Schema['SessionResponse']; tab: DetailsTab }) {
-  const { api } = useConnection();
+  const { api, connection } = useConnection();
+  const runtime = useRuntime();
   const canWrite = useCan('sessions:w');
   const action = useAction();
   // The message box's meter reads it again whenever Meka measures it.
@@ -1400,7 +1401,10 @@ function SessionDetails({ session, tab }: { session: Schema['SessionResponse']; 
                 onClick={() =>
                   void action.run(async () => {
                     await api?.mutate('DELETE', '/v1/tasks/' + segment(task.id));
-                    await tasks.refetch();
+                    // No feed says so: the count beside the panels and the session list read again.
+                    await runtime.queries.invalidateQueries({
+                      queryKey: [connection?.id, connection?.authority, '/v1/tasks'],
+                    });
                   })
                 }
               >

@@ -19,11 +19,13 @@ export function isUnread(
 }
 
 /** What a session-list dot shows, most urgent first. */
-export type SessionStatus = 'approval' | 'running' | 'failed' | 'completed' | 'unread' | 'read';
+export type SessionStatus =
+  'approval' | 'running' | 'failed' | 'background' | 'completed' | 'unread' | 'read';
 export function sessionStatus({
   session,
   live,
   running,
+  tasks,
   seen,
   selected,
 }: {
@@ -34,11 +36,25 @@ export function sessionStatus({
   >;
   live: Pick<SessionState, 'approvals'> | undefined;
   running: boolean;
+  /** Whether Meka lists background tasks of it as running. */
+  tasks: boolean;
   seen: SeenSessions;
   selected: boolean;
 }): SessionStatus {
   if (live?.approvals.length || session.requests_pending) return 'approval';
   if (running) return 'running';
+  const mark = readMark({ session, seen, selected });
+  // Until its tasks report, how its last turn ended is not how its work did, but for a failure. A
+  // task Meka died under stays listed as running until its session is loaded again, and only one
+  // that is loaded counts its requests.
+  return tasks && session.requests_pending != null && mark !== 'failed' ? 'background' : mark;
+}
+/** What a session at rest shows of what it did since it was last seen. */
+function readMark({
+  session,
+  seen,
+  selected,
+}: Pick<Parameters<typeof sessionStatus>[0], 'session' | 'seen' | 'selected'>): SessionStatus {
   if (selected || !isUnread(session, seen, false)) return 'read';
   // A turn with no end that is not running died with its process, so its outcome is unknown. One
   // that ended before the session was last seen is old news, unread again by a later change such
@@ -59,6 +75,7 @@ const URGENCY: readonly SessionStatus[] = [
   'approval',
   'running',
   'failed',
+  'background',
   'completed',
   'unread',
   'read',

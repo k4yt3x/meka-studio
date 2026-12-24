@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { sessionPath, type ApiClient, type Schema } from '../api/client';
 import { useConnection, useResource } from '../connections/context';
@@ -20,6 +20,21 @@ export function useSessionMetadata(id: string | undefined, enabled: boolean) {
     refetchInterval: 300_000,
     retry: false,
   });
+}
+/** Every session's background tasks that are running, as `useResource` asks for them. */
+export const RUNNING_TASKS = ['/v1/tasks', { status: 'running' }] as const;
+/**
+ * The sessions Meka lists background tasks of as running. The turn that starts one ends, and one
+ * opens as it reports, so a reader of the server feed reads this again then; a task canceled
+ * elsewhere is on no feed, so while any runs, this is read now and then as well.
+ */
+export function useSessionsWithTasks(): ReadonlySet<string> {
+  const { data } = useResource<Schema['BackgroundTasksResponse']>(
+    ...RUNNING_TASKS,
+    true,
+    (query) => (query.state.data?.tasks.length ? 30_000 : 300_000),
+  );
+  return useMemo(() => new Set(data?.tasks.map((task) => task.session_id)), [data]);
 }
 /**
  * The sub-agents one session spawned. Keyed under the session list, so the server feed's changes

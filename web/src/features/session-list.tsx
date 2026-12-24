@@ -9,9 +9,16 @@ import {
   useRuntime,
   useSettings,
 } from '../connections/context';
-import { sameFields, subagentsQuery, useSessionSelector } from '../session/hooks';
+import {
+  RUNNING_TASKS,
+  sameFields,
+  subagentsQuery,
+  useSessionSelector,
+  useSessionsWithTasks,
+} from '../session/hooks';
 import { isSessionRunning, type SessionState } from '../session/controller';
 import {
+  isUnread,
   mostUrgent,
   sessionStatus,
   useMarkSeen,
@@ -208,8 +215,14 @@ export function SessionList({
       controller?.onServerChange(() => {
         // The open session's record too, so a sub-agent's page sees a follow-up begin, and the
         // projects, whose counts head their groups.
-        for (const key of ['session-list', '/v1/sessions', 'session-metadata', '/v1/projects'])
-          void runtime.queries.invalidateQueries({ queryKey: [connection?.id, authority, key] });
+        for (const key of [
+          ['session-list'],
+          ['/v1/sessions'],
+          ['session-metadata'],
+          ['/v1/projects'],
+          RUNNING_TASKS,
+        ])
+          void runtime.queries.invalidateQueries({ queryKey: [connection?.id, authority, ...key] });
       }),
     [controller, connection?.id, authority, runtime.queries],
   );
@@ -530,6 +543,7 @@ export function SessionList({
   });
   const lineage = selectedId ? [selectedId, ...(parent ? (ancestry.data ?? [parent]) : [])] : [];
   const seen = useSeenSessions();
+  const withTasks = useSessionsWithTasks();
   const firstPage = list.data?.pages[0]?.sessions;
   useEffect(() => {
     if (!connection || !firstPage) return;
@@ -557,10 +571,15 @@ export function SessionList({
       session: item,
       live,
       running,
+      tasks: withTasks.has(item.id),
       seen,
       selected: item.id === selectedId,
     });
-    return { item, running, status };
+    // Waiting for approval and running, a session shows that alone; with tasks running, both.
+    const unread =
+      ['failed', 'completed', 'unread'].includes(status) ||
+      (status === 'background' && item.id !== selectedId && isUnread(item, seen, false));
+    return { item, running, status, unread };
   }
   const selected =
     items.find((item) => item.id === selectedId) ??
@@ -653,7 +672,7 @@ export function SessionList({
     }
     for (const [index, { session: listed, depth, branches }] of rows.entries()) {
       const unfoldedRow = unfolded(listed.id);
-      const { item, running, status } = statusOf(listed);
+      const { item, running, status, unread } = statusOf(listed);
       rendered.push(
         <SessionListItem
           key={item.id}
@@ -678,6 +697,7 @@ export function SessionList({
                 }
           }
           status={status}
+          unread={unread}
         />,
       );
     }
