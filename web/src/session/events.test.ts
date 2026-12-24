@@ -131,68 +131,78 @@ it('does not treat inherited object names as registered event types', () => {
   expect(parseEvent({ event: '__proto__', data: '{}' })).toBeUndefined();
 });
 
-it('replaces an oversized tool completion with a note, keeping its call, id and correlation', () => {
-  // Meka writes id and is_error before content, and turn_id and session_id after it.
-  const output = 'x'.repeat(1_500_000) + '"turn_id":"decoy" \\ ' + 'y'.repeat(1_500_000);
-  const payload = JSON.stringify({
-    id: 'toolu_1',
-    is_error: true,
-    content: [{ type: 'text', text: output }],
-    turn_id: 'turn-1',
-    session_id: 'session-1',
-  });
-  const input = `id: 7\nevent: tool_call.completed\ndata: ${payload}\n\nid: 8\nevent: notice\ndata: {"text":"after"}\n\n`;
-  for (const size of [65_536, 1_000_003]) {
-    const frames: SseFrame[] = [];
-    const parser = new SseParser((frame) => frames.push(frame));
-    for (let offset = 0; offset < input.length; offset += size)
-      parser.push(input.slice(offset, offset + size));
-    expect(frames.map((frame) => frame.id)).toEqual(['7', '8']);
-    const completed = parseEvent(frames[0]!) as Record<string, unknown>;
-    expect(completed).toMatchObject({
-      id: 'toolu_1',
-      is_error: true,
-      turn_id: 'turn-1',
-      session_id: 'session-1',
-    });
-    expect(JSON.stringify(completed.content)).toContain('too large to show while the turn runs');
-    expect(frames[0]!.data.length).toBeLessThan(1000);
-    expect(parseEvent(frames[1]!)).toEqual({ text: 'after' });
+/** The frames of `input`, fed `size` characters at a time. */
+function framesOf(input: string, size = input.length) {
+  const frames: SseFrame[] = [];
+  const parser = new SseParser((frame) => frames.push(frame));
+  for (let offset = 0; offset < input.length; offset += size)
+    parser.push(input.slice(offset, offset + size));
+  return frames;
+}
+/** Text past what a frame may hold, of characters JSON escapes and of what looks like its syntax. */
+const large = (unit: string) => unit.repeat(Math.ceil(2_200_000 / unit.length));
+
+it.each([
+  ['tool_call.output_delta', (text: string) => ({ id: 'call', chunk: text, turn_id: 't' })],
+  ['assistant_text.delta', (text: string) => ({ text, turn_id: 't' })],
+  [
+    'tool_call.completed',
+    (text: string) => ({
+      id: 'call',
+      is_error: false,
+      content: [{ type: 'text', text }],
+      change: { path: 'a.json', old: text, new: 'short' },
+      turn_id: 't',
+    }),
+  ],
+])('keeps an oversized %s, its long strings cut to their ends', (event, payload) => {
+  for (const unit of ['x', 'a "quoted" \\ ]}\n', '\u0001\\" ', 'é😀,":{']) {
+    const text = large(unit);
+    const sent = JSON.stringify(payload(text));
+    const input = `id: 7\nevent: ${event}\ndata: ${sent}\n\nid: 8\nevent: notice\ndata: {"text":"after"}\n\n`;
+    const frames = framesOf(input, 65_537);
+    expect(frames.map((frame) => [frame.id, frame.event])).toEqual([
+      ['7', event],
+      ['8', 'notice'],
+    ]);
+    const kept = frames[0]!.data;
+    expect(kept.length).toBeLessThan(500_000);
+    const cut = /^([^]*)\n\[(\d+\.\d) MB not shown\]\n([^]*)$/;
+    let shortened = 0;
+    // As it was but for the text, which has its own start and end.
+    const read = JSON.parse(kept, (_, value: unknown) => {
+      const [, start, , end] = (typeof value === 'string' && cut.exec(value)) || [];
+      if (start === undefined || end === undefined) return value;
+      shortened++;
+      expect(start.length).toBeGreaterThan(5000);
+      expect(end.length).toBeGreaterThan(5000);
+      return text.startsWith(start) && text.endsWith(end) ? text : 'mangled';
+    }) as unknown;
+    expect(shortened).toBeGreaterThan(0);
+    expect(read).toEqual(payload(text));
+    expect(parseEvent(frames[0]!)).toBeDefined();
   }
 });
 
-it('keeps a short result whose change makes the completion oversized', () => {
-  // Meka 0.83 follows content with the whole text a call changed, before and after.
-  const text = 'line "quoted" \\ ]}\n'.repeat(80_000);
-  const result = [{ type: 'text', text: 'Edited lockfile.json: replaced 1 occurrence ]}' }];
-  const payload = JSON.stringify({
-    id: 'toolu_2',
+it('leaves a short string beside a long one as it is', () => {
+  const content = [{ type: 'text', text: 'Edited lockfile.json: replaced 1 occurrence ]}' }];
+  const sent = {
+    id: 'call',
     is_error: false,
-    content: result,
-    change: { path: 'lockfile.json', old: text, new: text + 'more' },
-    turn_id: 'turn-2',
-  });
-  const frames: SseFrame[] = [];
-  const parser = new SseParser((frame) => frames.push(frame));
-  parser.push(`id: 4\nevent: tool_call.completed\ndata: ${payload}\n\n`);
-  expect(payload.length).toBeGreaterThan(2_000_000);
-  expect(parseEvent(frames[0]!)).toEqual({
-    id: 'toolu_2',
-    is_error: false,
-    content: result,
-    turn_id: 'turn-2',
-  });
+    content,
+    change: { old: large('y'), new: large('z') },
+  };
+  const [frame] = framesOf(`event: tool_call.completed\ndata: ${JSON.stringify(sent)}\n\n`);
+  expect(parseEvent(frame!)).toMatchObject({ id: 'call', is_error: false, content });
 });
 
-it('turns other oversized events into a notice that keeps the stream going', () => {
-  const frames: SseFrame[] = [];
-  const parser = new SseParser((frame) => frames.push(frame));
-  parser.push(
-    `id: 3\nevent: assistant_text.delta\ndata: {"text":"${'z'.repeat(2_100_000)}","turn_id":"t"}\n\n`,
-  );
-  expect(frames).toHaveLength(1);
-  expect(frames[0]).toMatchObject({ id: '3', event: 'notice' });
-  expect(parseEvent(frames[0]!)).toMatchObject({ level: 'warning', turn_id: 't' });
+it('says the feed has a gap where an event is too large whatever its strings', () => {
+  const items = Array.from({ length: 300_000 }, (_, index) => index + 1_000_000);
+  const input = `id: 3\nevent: checklist.updated\ndata: ${JSON.stringify({ items })}\n\nid: 4\nevent: notice\ndata: {"text":"after"}\n\n`;
+  expect(framesOf(input, 65_536)).toEqual([
+    { id: '3', event: 'feed.gap', data: '{}' },
+    { id: '4', event: 'notice', data: '{"text":"after"}' },
+  ]);
 });
 
 it('keeps fields that follow an oversized data line', () => {

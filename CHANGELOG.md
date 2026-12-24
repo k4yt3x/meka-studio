@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A finished reply no longer disappears while the next turn starts.
 - Live output no longer disappears when a provider uses the same tool call ID again.
 - The Arguments and Result headings in a tool call look alike.
+- A command that prints a lot at once shows its latest output, with no warning left on screen.
 - The editor's right-click menu is readable again, in the colors of the app's own menus.
 
 ### Security

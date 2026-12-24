@@ -4,11 +4,65 @@ export interface SseFrame {
   data: string;
   id?: string;
 }
-// Past this a frame's data is not held: `tool_call.completed` carries `change`, the whole text a
-// changed file held before and after, which can run to megabytes.
+/** The most of a frame that is held as it came: a file's text or a command's output can be larger. */
 const MAX_FRAME = 2_000_000;
-const KEPT_HEAD = 4096;
-const KEPT_TAIL = 2048;
+/** How much of either end of a long string is kept in a line past that. */
+const KEPT_END = 50_000;
+/**
+ * A line of JSON too long to hold as it came. Its long strings are cut to their two ends, with what
+ * is left out said between them, so what it carries still reads as the event it is.
+ */
+class ShortenedJson {
+  private text = '';
+  private quoted = false;
+  /** The escape sequence under way, which is kept or left out whole. */
+  private escape = '';
+  /** Of the string under way: how much of its start is kept, what was left out, and its end. */
+  private start = 0;
+  private left = 0;
+  private end = '';
+  private latest = '';
+  push(char: string) {
+    // Too long whatever its strings, it is let go of; see `finish`.
+    if (this.text.length > MAX_FRAME) return;
+    if (!this.quoted) {
+      this.text += char;
+      this.quoted = char === '"';
+    } else if (this.escape) {
+      this.escape += char;
+      if (this.escape.length < (this.escape[1] === 'u' ? 6 : 2)) return;
+      this.keep(this.escape);
+      this.escape = '';
+    } else if (char === '\\') this.escape = char;
+    else if (char === '"') this.close();
+    else this.keep(char);
+  }
+  /** The line shortened, or nothing where it is too long all the same. */
+  finish() {
+    return this.text.length > MAX_FRAME ? undefined : this.text;
+  }
+  private keep(part: string) {
+    if (this.start < KEPT_END) {
+      this.text += part;
+      this.start += part.length;
+      return;
+    }
+    this.latest += part;
+    if (this.latest.length < KEPT_END) return;
+    this.left += this.end.length;
+    this.end = this.latest;
+    this.latest = '';
+  }
+  private close() {
+    const left = this.left && `\\n[${(this.left / 1_000_000).toFixed(1)} MB not shown]\\n`;
+    this.text += `${left || ''}${this.end}${this.latest}"`;
+    this.quoted = false;
+    this.start = 0;
+    this.left = 0;
+    this.end = '';
+    this.latest = '';
+  }
+}
 export class SseParser {
   private line = '';
   private event = '';
@@ -16,9 +70,8 @@ export class SseParser {
   private id: string | undefined;
   private cr = false;
   private size = 0;
-  /** The oversized line being skipped, keeping its ends for `recoverOversized`. */
-  private skipping: { head: string; tail: string } | undefined;
-  private overflow: { head: string; tail: string; size: number } | undefined;
+  private long: ShortenedJson | undefined;
+  private lost = false;
   constructor(
     private emit: (frame: SseFrame) => void,
     private retry: (milliseconds: number) => void = () => {},
@@ -33,48 +86,40 @@ export class SseParser {
       if (char === '\n' || char === '\r') {
         this.consumeLine();
         this.cr = char === '\r';
-      } else if (this.skipping) {
-        this.size++;
-        this.skipping.tail += char;
-        if (this.skipping.tail.length > KEPT_TAIL * 4)
-          this.skipping.tail = this.skipping.tail.slice(-KEPT_TAIL);
-      } else {
+      } else if (this.long) this.long.push(char);
+      else {
         this.line += char;
         this.size++;
         if (this.size > MAX_FRAME) {
-          this.skipping = { head: this.line.slice(0, KEPT_HEAD), tail: '' };
-          this.line = '';
+          this.long = new ShortenedJson();
+          for (const held of this.line) this.long.push(held);
         }
       }
     }
   }
   private consumeLine() {
-    if (this.skipping) {
-      const { head, tail } = this.skipping;
-      this.skipping = undefined;
-      this.line = '';
-      this.overflow = { head, tail: tail.slice(-KEPT_TAIL), size: this.size };
-      // Fields may follow the data, such as an `id:`; they are small and parse as usual.
-      this.size = 0;
+    const line = this.long ? this.long.finish() : this.line;
+    this.line = '';
+    this.long = undefined;
+    if (line === undefined) {
+      this.lost = true;
       return;
     }
-    const line = this.line;
-    this.line = '';
     if (!line) {
-      if (this.data.length || this.id !== undefined || this.overflow) {
-        const event = this.event || 'message';
-        // A skipped frame is still delivered with its id, so the cursor moves past it and a
-        // reconnect does not replay it.
-        const data = this.overflow
-          ? recoverOversized(event, this.overflow.head, this.overflow.tail, this.overflow.size)
-          : { event, data: this.data.join('\n') };
-        this.emit({ ...data, ...(this.id !== undefined ? { id: this.id } : {}) });
-      }
+      if (this.data.length || this.id !== undefined || this.lost)
+        // What could not be held leaves a hole, which the feed has an event of its own for. It keeps
+        // its id, so the cursor moves past it and a reconnect does not replay it.
+        this.emit({
+          ...(this.lost
+            ? { event: 'feed.gap', data: '{}' }
+            : { event: this.event || 'message', data: this.data.join('\n') }),
+          ...(this.id !== undefined ? { id: this.id } : {}),
+        });
       this.event = '';
       this.data = [];
       this.id = undefined;
       this.size = 0;
-      this.overflow = undefined;
+      this.lost = false;
       return;
     }
     if (line.startsWith(':')) return;
@@ -93,85 +138,6 @@ export class SseParser {
     )
       this.retry(Number(value));
   }
-}
-/** The JSON array `text` opens with, when it closes within `text`. */
-function leadingArray(text: string): unknown[] | undefined {
-  let depth = 0;
-  let quoted = false;
-  for (let index = 0; index < text.length; index++) {
-    const char = text[index];
-    if (quoted) {
-      if (char === '\\') index++;
-      else if (char === '"') quoted = false;
-    } else if (char === '"') quoted = true;
-    else if (char === '[' || char === '{') depth++;
-    else if ((char === ']' || char === '}') && --depth === 0) {
-      try {
-        const value: unknown = JSON.parse(text.slice(0, index + 1));
-        return Array.isArray(value) ? value : undefined;
-      } catch {
-        return undefined;
-      }
-    }
-  }
-}
-/**
- * Stands in for a frame too large to hold. A tool completion keeps its call, outcome and
- * correlation, which Meka writes before and after `content`; anything else becomes a notice, whose
- * handling refreshes the saved conversation.
- */
-export function recoverOversized(
-  event: string,
-  head: string,
-  tail: string,
-  size: number,
-): Omit<SseFrame, 'id'> {
-  const megabytes = `${(size / 1_000_000).toFixed(1)} MB`;
-  const json = (text: string | undefined) => {
-    try {
-      return text === undefined ? undefined : (JSON.parse(`"${text}"`) as string);
-    } catch {
-      return undefined;
-    }
-  };
-  const quoted = '"((?:[^"\\\\]|\\\\.)*)"';
-  // Inside a JSON string every quote is escaped, so `"turn_id":"` only matches a real key.
-  const correlation = Object.fromEntries(
-    ['turn_id', 'session_id'].flatMap((key) => {
-      const value = json([...tail.matchAll(new RegExp(`"${key}":${quoted}`, 'g'))].at(-1)?.[1]);
-      return value ? [[key, value]] : [];
-    }),
-  );
-  const call = new RegExp(`^data: ?\\{"id":${quoted},"is_error":(true|false),"content":`).exec(
-    head,
-  );
-  const id = json(call?.[1]);
-  // Since Meka 0.83, `change` follows `content` with a changed file's whole text before and after,
-  // so a large file's edit passes the limit with a short result the kept head holds whole.
-  const content = call && leadingArray(head.slice(call[0].length));
-  if (event === 'tool_call.completed' && id)
-    return {
-      event,
-      data: JSON.stringify({
-        id,
-        is_error: call?.[2] === 'true',
-        content: content || [
-          {
-            type: 'text',
-            text: `This result is too large to show while the turn runs (${megabytes}). Once the turn ends, the conversation shows Meka's saved preview.`,
-          },
-        ],
-        ...correlation,
-      }),
-    };
-  return {
-    event: 'notice',
-    data: JSON.stringify({
-      level: 'warning',
-      text: `A ${megabytes} ${event} event was too large to show; the conversation will refresh from saved history.`,
-      ...correlation,
-    }),
-  };
 }
 export type EventData = Record<string, unknown>;
 export function record(value: unknown): value is EventData {

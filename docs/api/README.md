@@ -195,7 +195,7 @@ Meka Studio requires Meka 0.98.0 or newer and refuses older servers when it conn
 
 The desktop app comes with 0.98.0.
 
-`tool_call.completed` still carries `change`, the whole text a file, memory, or skill change left before and after, which can run to megabytes. The SSE parser therefore skips data past 2,000,000 characters and keeps the frame's id, so a reconnect cannot replay it. A skipped tool completion keeps its call, outcome, and correlation from the ends of its JSON, and other skipped events become a notice.
+`tool_call.completed` still carries `change`, the whole text a file, memory, or skill change left before and after, which can run to megabytes. A command's output can come as much at a time. The SSE parser therefore cuts the long strings of any frame past 2,000,000 characters to their first and last 50,000, with how much is left out between them, and the event reads as any other. A frame too large whatever its strings is taken as a `feed.gap`, which the client fills from the history; it keeps its id, so a reconnect cannot replay it.
 
 The feed's 409 covers `session-not-loaded`: a token with only `sessions:r` does not load a session by attaching. The client then shows the saved conversation and retries the feed until the server loads the session. `POST /compact` runs as a turn on the feed, with `source: "compaction"` on `turn.started`; the client shows it as compacting and does not notify when it ends.
 
