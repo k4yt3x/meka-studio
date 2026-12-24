@@ -22,8 +22,22 @@ const THEMES = { light: 'github-light-default', dark: 'github-dark' } as const;
 
 /** The page's own colours, which the editor's frame takes over Shiki's GitHub ones. */
 const FRAME = {
-  light: { background: '#ffffff', gutter: '#ffffff', line: '#f7f8fa' },
-  dark: { background: '#161616', gutter: '#161616', line: '#1f1f1f' },
+  light: {
+    background: '#ffffff',
+    gutter: '#ffffff',
+    line: '#f7f8fa',
+    raised: '#ffffff',
+    border: '#e5e8ee',
+    text: '#202632',
+  },
+  dark: {
+    background: '#161616',
+    gutter: '#161616',
+    line: '#1f1f1f',
+    raised: '#262626',
+    border: '#333333',
+    text: '#ebebeb',
+  },
 };
 
 /** Defines the editor's two themes from Shiki's, in the page's colours. */
@@ -45,6 +59,13 @@ async function defineThemes() {
         'editorStickyScroll.background': frame.background,
         'editor.lineHighlightBackground': frame.line,
         'editor.lineHighlightBorder': frame.line,
+        // The context menu, as the page's own menus are; its chosen item is a list's under the pointer.
+        'menu.background': frame.raised,
+        'menu.foreground': frame.text,
+        'menu.border': frame.border,
+        'menu.separatorBackground': frame.border,
+        'list.hoverBackground': frame.border,
+        'list.hoverForeground': frame.text,
       },
     });
   }
@@ -227,6 +248,12 @@ function modelFor(store: EditorStore, file: OpenFile) {
   return held.model;
 }
 
+/**
+ * The class of the element an editor is made in. Monaco draws its context menu there, beside the
+ * editor, and gives its theme's colours only to its own elements and to those of `monaco-component`.
+ */
+const HOST = 'code-surface monaco-component';
+
 /** Options both editors take. */
 function options(fontSize: number, dark: boolean, wrap: boolean) {
   return {
@@ -408,7 +435,7 @@ export function Surface({
   useEffect(() => {
     editor.current?.updateOptions({ readOnly, fontSize, wordWrap: wrap ? 'on' : 'off' });
   }, [readOnly, fontSize, wrap]);
-  return <div ref={host} className="code-surface" data-surface="monaco" />;
+  return <div ref={host} className={HOST} data-surface="monaco" />;
 }
 
 /**
@@ -525,5 +552,5 @@ export function Compare({
     });
     editor.current?.getModifiedEditor().updateOptions({ readOnly: readOnly || !file });
   }, [fontSize, wrap, sideBySide, readOnly, file]);
-  return <div ref={host} className="code-surface" data-surface="monaco-diff" />;
+  return <div ref={host} className={HOST} data-surface="monaco-diff" />;
 }

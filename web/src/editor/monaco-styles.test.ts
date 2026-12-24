@@ -66,3 +66,14 @@ it('keeps the page styles that could match Monaco widgets off its surface', () =
   expect(reaching.length).toBeGreaterThan(0);
   expect(reaching.filter(({ selector }) => !selector.includes(GUARD))).toEqual([]);
 });
+
+it('makes editors in an element Monaco gives its theme’s colours, where its context menu is drawn', () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+  const theme = read(
+    '../../node_modules/monaco-editor/esm/vs/editor/standalone/browser/standaloneThemeService.js',
+  );
+  const [, coloured = ''] = /`([^`{]*)\{ \$\{colorVariables/.exec(theme) ?? [];
+  const [, host = ''] = /const HOST = '([^']*)'/.exec(read('./monaco-surface.tsx')) ?? [];
+  const classes = coloured.split(',').map((selector) => selector.trim().slice(1));
+  expect(host.split(' ').some((name) => classes.includes(name))).toBe(true);
+});
