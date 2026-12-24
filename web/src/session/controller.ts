@@ -20,6 +20,7 @@ import {
   latestOf,
   prependHistory,
   rewindableTurns,
+  savedCalls,
   startHistory,
   type ConversationMessage,
   type RewindableTurn,
@@ -30,6 +31,7 @@ import { ServerFeed } from './server-feed';
 
 export interface LiveTool {
   id: string;
+  turnId?: string | undefined;
   name: string;
   input: unknown;
   displaySummary?: string;
@@ -38,7 +40,11 @@ export interface LiveTool {
   content: Schema['ToolResultContentView'][];
   progress: string;
 }
-export type LiveBlock =
+export type LiveBlock = LiveContent & {
+  /** From a turn that has ended, shown until the history is read, which holds it by then. */
+  ended?: true;
+};
+type LiveContent =
   | { kind: 'text' | 'thinking'; text: string }
   /** Reasoning the provider withheld. */
   | { kind: 'redacted' }
@@ -51,6 +57,10 @@ export type LiveBlock =
   | { kind: 'notice'; level: SessionNotice['level']; text: string }
   /** Words that entered the conversation: a turn's opening, or a message an interrupt appended. */
   | { kind: 'message'; message: ConversationMessage; opening: boolean }
+  /**
+   * What this tab sent: a turn's message where it was sent, or an inbox message where a reply began
+   * while it waited. It was read at the last of those, once it is known to have been read.
+   */
   | { kind: 'submission'; key: string };
 /** A prompt parked for the person: a gated tool call, or an MCP server's question. Meka counts
  * both in `requests_pending` and takes both answers at the same route. */
@@ -173,6 +183,8 @@ interface Entry {
   fires: Set<string>;
   /** Turns whose opening this feed has announced. */
   openings: Set<string>;
+  /** The reply under way, from its first output until what follows it: see `replyBegan`. */
+  reply?: object | undefined;
   /** The turn Meka runs a compaction as, which is compacting from start to end. */
   compactionTurn?: string | undefined;
   /**
@@ -241,6 +253,10 @@ const STREAM_PAINT_MS = 33;
 const LIVE_BLOCKS = 60;
 /** How often a running turn's finished rounds are read as history, at most. */
 const ROUNDS_READ_MS = 15_000;
+/** Whether a message sent to the inbox waits there, as far as this tab knows. */
+function isWaiting(submission: Submission) {
+  return submission.kind === 'inbox' && submission.preview && submission.state === 'accepted';
+}
 function needsFollowing(submission: Submission) {
   return (
     ['sending', 'uncertain', 'running'].includes(submission.state) ||
@@ -275,6 +291,49 @@ function holds(saved: SavedHistory, message: ConversationMessage, opening: boole
   if (!opening || !message.turn_id) return messages.some((item) => sameMessage(item, message));
   const first = messages.findIndex((item) => item.turn_id === message.turn_id);
   return first >= 0 && (messages[first]!.role === 'user' || (first === 0 && saved.earlier));
+}
+/**
+ * `blocks` without the messages the feed brought that `saved` holds, nor what the agent wrote before
+ * them, which it holds as well. Notices stay, which history does not keep.
+ */
+function pastSaved(blocks: readonly LiveBlock[], saved: SavedHistory) {
+  const held = blocks.map(
+    (block) => block.kind === 'message' && holds(saved, block.message, block.opening),
+  );
+  const last = held.lastIndexOf(true);
+  return blocks.filter(
+    ({ kind }, index) =>
+      !held[index] && (index > last || ['submission', 'message', 'notice'].includes(kind)),
+  );
+}
+/** Whether a live block is what a turn said or did, rather than a message this tab sent or a notice. */
+function isWork(block: LiveBlock) {
+  return block.kind !== 'submission' && block.kind !== 'notice';
+}
+/** `blocks` as from a turn that has ended, but for what this tab sent, which its state speaks for. */
+function ended(blocks: readonly LiveBlock[]) {
+  return blocks.map((block): LiveBlock =>
+    block.kind === 'submission' ? block : { ...block, ended: true },
+  );
+}
+/**
+ * What a turn that starts finds shown: the one before it, until the history is read, and what this
+ * tab sent, but for the places a message still waiting had there.
+ */
+function beforeTurn({ blocks, tools, submissions }: SessionState) {
+  const kept = ended(blocks).filter(
+    (block) =>
+      block.kind !== 'submission' ||
+      submissions.some(
+        (submission) =>
+          submission.key === block.key && submission.preview && !isWaiting(submission),
+      ),
+  );
+  const used = new Set(kept.flatMap((block) => (block.kind === 'tool' ? [block.id] : [])));
+  return {
+    blocks: kept,
+    tools: Object.fromEntries(Object.entries(tools).filter(([id]) => used.has(id))),
+  };
 }
 /** The generation of the latest compaction `saved` holds, 0 for none. */
 function latestCompaction(saved: SavedHistory | undefined) {
@@ -321,13 +380,12 @@ function turnBody(message: string, options: ComposerOptions): Schema['TurnReques
  * there rather than live, kept without what they took in and gave back.
  */
 function shownLive(tools: Record<string, LiveTool>, saved: SavedHistory) {
-  const held = answeredCalls(saved.messages);
+  const held = savedCalls(tools, answeredCalls(saved.messages));
   let changed = false;
   const kept = Object.fromEntries(
     Object.entries(tools).map(([key, tool]) => {
-      const finished = tool.state === 'completed' || tool.state === 'error';
       const light = !tool.output && !tool.content.length && tool.input === undefined;
-      if (!finished || light || !held.has(tool.id)) return [key, tool];
+      if (light || !held.has(key)) return [key, tool];
       changed = true;
       return [key, { ...tool, input: undefined, output: '', content: [] }];
     }),
@@ -681,6 +739,7 @@ export class SessionController {
       inboxTurns: entry?.inboxTurns ?? new Map(),
       fires: entry?.fires ?? new Set(),
       openings: entry?.openings ?? new Set(),
+      reply: entry?.reply,
       notificationsSince: entry?.notificationsSince ?? Infinity,
       abort: new AbortController(),
       selected: this.selected === id,
@@ -919,7 +978,9 @@ export class SessionController {
           )
         )
           void this.settleTurns(entry);
+        const missed = entry.state.blocks.some((block) => isWork(block) && !block.ended);
         entry.epoch++;
+        entry.reply = undefined;
         this.publish(entry, {
           ...(string(data, 'source') === 'parent'
             ? {
@@ -934,12 +995,10 @@ export class SessionController {
           compacting,
           textStreaming: false,
           notices: this.pastNotices(entry),
-          blocks: entry.state.submissions
-            .filter((submission) => submission.preview)
-            .map((submission) => ({ kind: 'submission', key: submission.key })),
-          tools: {},
+          ...beforeTurn(entry.state),
           approvals: [],
         });
+        if (missed) void this.refresh(entry.state.id);
       } else
         // Resumed, as after a reconnect: a compaction under way is still under way.
         this.publish(entry, {
@@ -966,13 +1025,13 @@ export class SessionController {
       // A truncated replay may start in the middle of work. Its explicit turn ID is enough to
       // target Stop safely; what it missed is read with the turn when it ends.
       entry.epoch++;
+      entry.reply = undefined;
       this.publish(entry, {
         turnId,
         running: true,
         compacting: false,
         notices: this.pastNotices(entry),
-        blocks: entry.state.blocks.filter((block) => block.kind === 'submission'),
-        tools: {},
+        ...beforeTurn(entry.state),
         approvals: [],
       });
     }
@@ -993,6 +1052,22 @@ export class SessionController {
       ].includes(frame.event)
     )
       this.markTurnProgress(entry, turnId);
+    // Not `tool_call.executing`: a call may run after another of its own reply has completed.
+    if (
+      [
+        'assistant_text.delta',
+        'thinking.delta',
+        'thinking.redacted',
+        'tool_call.composing',
+      ].includes(frame.event)
+    )
+      this.replyBegan(entry, turnId);
+    else if (
+      ['tool_call.completed', 'message.appended', 'turn.nudged', 'task.reported'].includes(
+        frame.event,
+      )
+    )
+      entry.reply = undefined;
     const state = entry.state;
     if (frame.event === 'assistant_text.delta' || frame.event === 'thinking.delta') {
       const kind = frame.event === 'thinking.delta' ? 'thinking' : 'text';
@@ -1000,7 +1075,8 @@ export class SessionController {
       const last = blocks.at(-1);
       const text = string(data, 'text');
       if (!text) return;
-      if (last?.kind === kind) blocks[blocks.length - 1] = { kind, text: last.text + text };
+      if (last?.kind === kind && !last.ended)
+        blocks[blocks.length - 1] = { kind, text: last.text + text };
       else blocks.push({ kind, text });
       const tail = blocks.at(-1);
       const textStreaming = tail?.kind === 'text' && Boolean(tail.text.trim());
@@ -1020,22 +1096,30 @@ export class SessionController {
       // The turn's first, before anything it did, is the message it opened with. A notice may
       // come first: a fallback profile or a compaction announces itself inside the turn.
       const seen = Boolean(turnId) && entry.openings.has(turnId);
-      const opening =
-        !seen &&
-        state.blocks.every((block) => block.kind === 'submission' || block.kind === 'notice');
+      const opening = !seen && state.blocks.every((block) => block.ended || !isWork(block));
       if (turnId) {
         entry.openings.add(turnId);
         if (entry.openings.size > 50) entry.openings.delete(entry.openings.values().next().value!);
       }
       // Joining mid-turn, the feed hands over an opening the saved conversation may already hold,
       // and a reconnect may hand over again one this feed already showed.
-      if (
-        !(seen && data.resumed === true) &&
-        (!state.saved || !holds(state.saved, message, opening))
-      )
+      const blocks: LiveBlock[] = [...state.blocks, { kind: 'message', message, opening }];
+      if (state.saved && holds(state.saved, message, opening)) {
+        // Handed over again, an opening comes after what the turn has done since.
+        if (data.resumed !== true)
+          this.publish(entry, { textStreaming: false, blocks: pastSaved(blocks, state.saved) });
+      } else if (!(seen && data.resumed === true))
         this.publish(entry, {
           textStreaming: false,
-          blocks: [...state.blocks, { kind: 'message', message, opening }],
+          blocks,
+          submissions: state.submissions.map((submission) =>
+            isWaiting(submission) &&
+            message.content.some(
+              (block) => block.type === 'inbox' && block.item_id === submission.itemId,
+            )
+              ? { ...submission, delivery: 'appended' }
+              : submission,
+          ),
         });
       // The opening is saved by now, so the list and header can show the title it gives.
       if (data.resumed !== true) this.invalidated(state.id);
@@ -1086,6 +1170,7 @@ export class SessionController {
       const tool: LiveTool = {
         ...(old ?? {
           id,
+          turnId: turnId || state.turnId,
           name: string(data, 'name'),
           input: {},
           state: 'composing',
@@ -1163,6 +1248,18 @@ export class SessionController {
       const notice = sessionNotice(frame.event, data);
       if (!notice) return;
       const inTurn = Boolean(turnId) && turnId === state.turnId && isSessionRunning(state);
+      // An interrupt that cut a reply before its words is said by a notice alone, which may come
+      // before the request that sent it is answered.
+      if (
+        inTurn &&
+        state.submissions.some(
+          ({ body, state }) =>
+            'class' in body &&
+            body.class === 'interrupt' &&
+            ['sending', 'accepted', 'uncertain'].includes(state),
+        )
+      )
+        entry.reply = undefined;
       this.publish(entry, {
         ...(inTurn
           ? {
@@ -1242,6 +1339,7 @@ export class SessionController {
         )
           this.notifyCompletion(entry, opened, 'failed');
       }
+      const unplaced = frame.event === 'inbox.delivered' && !this.placed(entry, turnId, ids);
       this.publish(entry, {
         ...(gaveUp ? { notices: this.withNotice(entry, frame.event, data) } : {}),
         submissions: state.submissions.map((s) =>
@@ -1261,6 +1359,8 @@ export class SessionController {
             : s,
         ),
       });
+      // With no history held yet, the read on its way holds it.
+      if (unplaced && state.saved) void this.refresh(state.id);
       this.invalidated(state.id);
     } else if (['turn.finished', 'turn.failed', 'turn.canceled'].includes(frame.event)) {
       this.finishTurn(entry, frame.event, data);
@@ -1299,6 +1399,7 @@ export class SessionController {
             compacting: false,
             textStreaming: false,
             approvals: [],
+            blocks: ended(state.blocks),
             tools: Object.fromEntries(
               Object.entries(state.tools).map(([id, tool]) => [
                 id,
@@ -1326,6 +1427,102 @@ export class SessionController {
       this.invalidated(state.id);
       this.release(entry);
     });
+  }
+  /**
+   * A reply's first output. The provider took the request for it, so the agent has read what that
+   * request carried, which Meka says only once the reply is written. The messages waiting are given
+   * a place ahead of the reply, and Meka's queue says which of them it carried.
+   */
+  private replyBegan(entry: Entry, turnId: string) {
+    if (entry.reply) return;
+    const reply = (entry.reply = {});
+    const waiting = entry.state.submissions.filter(isWaiting);
+    // Sent from another client, or from here before the page was loaded again.
+    const others = (entry.state.session?.inbox_pending ?? 0) > waiting.length;
+    if (!waiting.length && !others) return;
+    const appended = waiting.flatMap(({ itemId, delivery }) =>
+      itemId && delivery === 'appended' ? [itemId] : [],
+    );
+    if (appended.length) this.markRead(entry, turnId, appended);
+    // A queued message waits for the turn to end.
+    const unsure = waiting.filter(
+      ({ itemId, delivery, body }) =>
+        itemId && delivery !== 'appended' && !('class' in body && body.class === 'followup'),
+    );
+    if (!unsure.length && !others) return;
+    if (unsure.length)
+      this.publish(entry, {
+        blocks: [
+          ...entry.state.blocks,
+          ...unsure.map(({ key }): LiveBlock => ({ kind: 'submission', key })),
+        ],
+      });
+    void this.api
+      .get<Schema['InboxListResponse']>(
+        sessionPath(entry.state.id) + '/inbox',
+        undefined,
+        entry.abort.signal,
+      )
+      .then(
+        ({ items }) => {
+          // Answered after the reply, it may speak of what a later one carried.
+          if (entry.reply !== reply) return;
+          const read = items.flatMap(({ id, state }) => (state === 'appended' ? [id] : []));
+          if (!read.length) return;
+          this.markRead(entry, turnId, read);
+          if (this.placed(entry, turnId, read)) return;
+          void this.refresh(entry.state.id);
+          this.invalidated(entry.state.id);
+        },
+        // `inbox.delivered` says it too, once the reply is written.
+        () => {},
+      );
+  }
+  private markRead(entry: Entry, turnId: string, items: readonly string[]) {
+    this.publish(entry, {
+      submissions: entry.state.submissions.map((submission) =>
+        isWaiting(submission) && submission.itemId && items.includes(submission.itemId)
+          ? { ...submission, state: 'delivered', delivery: 'delivered', turnId }
+          : submission,
+      ),
+    });
+  }
+  /**
+   * Gives the inbox items `ids`, which the turn `turnId` has read, their place in what it shows, and
+   * answers whether that took no reading of the history, which holds them where they were read.
+   */
+  private placed(entry: Entry, turnId: string, ids: readonly unknown[]) {
+    const { state } = entry;
+    const holds = (messages: readonly ConversationMessage[], id: unknown) =>
+      messages.some(({ content }) =>
+        content.some((block) => block.type === 'inbox' && block.item_id === id),
+      );
+    const announced = state.blocks.flatMap((block) =>
+      block.kind === 'message' ? [block.message] : [],
+    );
+    const missing = ids.filter(
+      (id) =>
+        !entry.inboxTurns.get(turnId)?.includes(String(id)) &&
+        !holds(announced, id) &&
+        !holds(state.saved?.messages ?? [], id),
+    );
+    const own = state.submissions.filter(
+      ({ kind, preview, itemId }) => kind === 'inbox' && preview && missing.includes(itemId),
+    );
+    if (own.length < missing.length) return false;
+    // A reply not streamed is shown only after what it read is said, so that is its place.
+    if (own.length && !entry.reply && state.turnId === turnId) {
+      this.publish(entry, {
+        blocks: [
+          ...state.blocks,
+          ...own.map(({ key }): LiveBlock => ({ kind: 'submission', key })),
+        ],
+      });
+      return true;
+    }
+    return own.every(({ key }) =>
+      state.blocks.some((block) => block.kind === 'submission' && block.key === key),
+    );
   }
   private rememberFires(entry: Entry, items: unknown[]) {
     for (const item of items) if (typeof item === 'string') entry.fires.add(item);
@@ -1523,8 +1720,9 @@ export class SessionController {
         .map((submission) => submission.key),
     );
     const pendingInbox = entry.state.submissions.filter(
-      (submission) => submission.preview && submission.state === 'accepted' && submission.itemId,
+      (submission) => isWaiting(submission) && submission.itemId,
     );
+    const appended = new Set<string>();
     this.publish(entry, { loading: true });
     try {
       if (pendingInbox.length) {
@@ -1538,6 +1736,7 @@ export class SessionController {
         for (const submission of pendingInbox) {
           const item = inbox.items.find((item) => item.id === submission.itemId);
           if (!item || item.state !== 'pending') receipts.add(submission.key);
+          if (item?.state === 'appended') appended.add(submission.key);
         }
       }
       const snapshot = await this.loadSnapshot(entry);
@@ -1549,18 +1748,19 @@ export class SessionController {
       if (entry.snapshotEpoch !== request || entry.abort.signal.aborted) return;
       // Its terminal may have gone by in a gap or while the feed was away; its record says.
       if (!session.turn_in_flight) void this.settleTurns(entry);
-      if (
-        entry.state.submissions.some(
-          (submission) =>
-            submission.preview &&
-            ((submission.state === 'sending' && submission.key !== entry.preparing) ||
-              (submission.state === 'running' && !receipts.has(submission.key))),
-        )
-      ) {
+      const unsettled = entry.state.submissions.filter(
+        (submission) =>
+          submission.preview &&
+          ((submission.state === 'sending' && submission.key !== entry.preparing) ||
+            (submission.state === 'running' && !receipts.has(submission.key))),
+      );
+      if (unsettled.length) {
         // The POST may have committed without returning its receipt yet. Keep the local view
         // intact until acknowledgment or an uncertain outcome lets a fresh read replace it.
         entry.snapshotDeferred = true;
         this.publish(entry, { session, loading: false });
+        // The turn got under way during this read, so nothing else is left to ask for that one.
+        if (unsettled.every(({ delivery }) => delivery === 'delivered')) void this.refresh(id);
         return;
       }
       delete entry.snapshotDeferred;
@@ -1570,7 +1770,15 @@ export class SessionController {
         entry.reconcileEpoch === entry.epoch && epoch === entry.epoch && !session.turn_in_flight;
       if (reconciled) delete entry.reconcileEpoch;
       const submissions = entry.state.submissions.map((submission) =>
-        receipts.has(submission.key) ? { ...submission, preview: false } : submission,
+        receipts.has(submission.key)
+          ? {
+              ...submission,
+              preview: false,
+              ...(isWaiting(submission) && appended.has(submission.key)
+                ? { delivery: 'appended' }
+                : {}),
+            }
+          : submission,
       );
       if (epoch === entry.epoch && !session.turn_in_flight && !submissions.some(needsFollowing))
         entry.followed = false;
@@ -1582,11 +1790,9 @@ export class SessionController {
         entry.compactionFrom !== undefined && latestCompaction(saved) > entry.compactionFrom;
       if (compacted) entry.compactionFrom = undefined;
       const pendingPreviews = new Set(submissions.filter((s) => s.preview).map((s) => s.key));
-      const blocks = entry.state.blocks.filter((block) =>
-        block.kind === 'submission'
-          ? pendingPreviews.has(block.key)
-          : !reconciled &&
-            (block.kind !== 'message' || !holds(saved, block.message, block.opening)),
+      const blocks = pastSaved(entry.state.blocks, saved).filter((block) =>
+        // A read under way as a turn ends gives way to one begun then, which holds that turn.
+        block.kind === 'submission' ? pendingPreviews.has(block.key) : !reconciled && !block.ended,
       );
       this.publish(entry, {
         saved,
@@ -1689,10 +1895,7 @@ export class SessionController {
       if (!current || current.before !== before || entry.abort.signal.aborted) return;
       const saved = prependHistory(current, page.items, page.next_before ?? undefined);
       // What the feed showed may be in the page just read.
-      const blocks = entry.state.blocks.filter(
-        (block) => block.kind !== 'message' || !holds(saved, block.message, block.opening),
-      );
-      this.publish(entry, { saved, blocks });
+      this.publish(entry, { saved, blocks: pastSaved(entry.state.blocks, saved) });
     } catch (error) {
       if (!entry.abort.signal.aborted) this.publish(entry, { error: asError(error) });
     }
@@ -1821,8 +2024,10 @@ export class SessionController {
     // than showing it again below whatever ran since.
     const preview = entry.state.submissions.find((s) => s.key === submission.key)?.preview ?? true;
     update({ state: 'sending', preview });
+    // One sent to the inbox joins the conversation once the agent reads it.
     if (
       preview &&
+      submission.kind === 'turn' &&
       !entry.state.blocks.some(
         (block) => block.kind === 'submission' && block.key === submission.key,
       )
@@ -1927,6 +2132,11 @@ export class SessionController {
           body: structuredClone(busyFallback),
         };
         update({ kind: 'inbox', body: queued.body });
+        this.publish(entry, {
+          blocks: entry.state.blocks.filter(
+            (block) => block.kind !== 'submission' || block.key !== submission.key,
+          ),
+        });
         return this.send(entry, queued);
       }
       const uncertain = error instanceof UncertainMutationError || !(error instanceof ApiError);

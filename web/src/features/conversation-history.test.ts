@@ -6,6 +6,7 @@ import {
   groupToolResults,
   isInput,
   liveAfterSaved,
+  savedThrough,
   mentionsInline,
   messageText,
   pendingInboxMessages,
@@ -21,7 +22,7 @@ import {
   type ToolResultBlock,
   type ToolUseBlock,
 } from './conversation-history';
-import type { LiveBlock, SessionState, Submission } from '../session/controller';
+import type { LiveBlock, LiveTool, SessionState, Submission } from '../session/controller';
 import { answeredCalls, rewindableTurns, type ConversationMessage } from '../session/history';
 
 const call = (id: string): ToolUseBlock => ({
@@ -326,31 +327,79 @@ it('keeps user input, compaction, unmatched results, and distinct saved turns as
   expect(groups.map((group) => group.length)).toEqual(Array(8).fill(1));
 });
 
-it('interleaves sent messages with live output and removes only reconciled previews', () => {
-  const submission: Submission = {
+it('keeps a message below the output until the agent reads it, then where it was read', () => {
+  const waiting: Submission = {
     key: 'receipt',
     kind: 'inbox',
-    state: 'sending',
+    itemId: 'item',
+    state: 'accepted',
+    delivery: 'pending',
     createdAt: '2026-09-23T12:00:00Z',
     preview: true,
     body: { message: 'Steer while working.', class: 'steer' },
   };
-  const blocks = [
-    { kind: 'text', text: 'Earlier answer.' },
-    { kind: 'submission', key: submission.key },
-    { kind: 'thinking', text: 'New instructions.' },
-    { kind: 'tool', id: 'call' },
+  const place = { kind: 'submission', key: waiting.key } as const;
+  // Two replies began while it waited, and it was read with the later one.
+  const blocks: LiveBlock[] = [
+    { kind: 'tool', id: 'one' },
+    place,
+    { kind: 'text', text: 'Written before it was sent.' },
+    { kind: 'tool', id: 'two' },
+    place,
     { kind: 'text', text: 'Updated answer.' },
-  ] as const;
-  expect(groupLiveMessages([...blocks], [submission]).map((group) => group.kind)).toEqual([
-    'agent',
-    'user',
-    'agent',
-  ]);
-  const reconciled = groupLiveMessages([...blocks], [{ ...submission, preview: false }]);
-  expect(reconciled).toHaveLength(1);
-  expect(reconciled[0]?.kind).toBe('agent');
+  ];
+  const shown = (blocks: LiveBlock[], patch: Partial<Submission>) =>
+    groupLiveMessages(blocks, [{ ...waiting, ...patch }]).map((group) =>
+      group.kind === 'agent' ? group.blocks.map(({ index }) => index) : group.kind,
+    );
+  for (const state of ['sending', 'accepted', 'uncertain'] as const)
+    expect(shown(blocks, { state })).toEqual([[0, 2, 3, 5], 'user']);
+  expect(shown(blocks, { state: 'delivered' })).toEqual([[0, 2, 3], 'user', [5]]);
+  // The feed's word on where it went is final, wherever it was given a place before.
+  const appended: LiveBlock[] = [
+    place,
+    { kind: 'text', text: 'Done.' },
+    fed('turn', false, { type: 'inbox', body: 'B', text: 'B', item_id: 'item' }),
+    { kind: 'text', text: 'One more thing.' },
+  ];
+  for (const state of ['accepted', 'delivered'] as const)
+    expect(shown(appended, { state })).toEqual([[1], 'user', [3]]);
+  // Read, with no place known: last, until the history read says where.
+  expect(shown([{ kind: 'text', text: 'Done.' }], { state: 'delivered' })).toEqual([[0], 'user']);
+  // History shows it.
+  expect(shown(blocks, { state: 'delivered', preview: false })).toEqual([[0, 2, 3, 5]]);
 });
+
+/** What a live turn shows beside `saved`: each call finished, but those named `running`. */
+function liveBeside(
+  saved: ConversationMessage[],
+  blocks: LiveBlock[],
+  calls: Record<string, Partial<LiveTool>> = {},
+) {
+  const tools = Object.fromEntries(
+    blocks.flatMap((block) =>
+      block.kind === 'tool'
+        ? [
+            [
+              block.id,
+              {
+                id: block.id,
+                name: 'shell_execute',
+                input: {},
+                state: 'completed' as const,
+                output: '',
+                content: [],
+                progress: '',
+                ...calls[block.id],
+              },
+            ],
+          ]
+        : [],
+    ),
+  );
+  const through = savedThrough({ blocks, tools }, answeredCalls(saved));
+  return liveAfterSaved(groupLiveMessages(blocks, []), through);
+}
 
 it('leaves out of a replayed turn what saved history shows, so the rest carries it on', () => {
   const blocks: LiveBlock[] = [
@@ -370,7 +419,7 @@ it('leaves out of a replayed turn what saved history shows, so the rest carries 
     // Saved before it ran: still running, it shows its progress live.
     message('assistant', { type: 'text', text: 'Waiting.' }, call('three')),
   ];
-  const { groups } = liveAfterSaved(groupLiveMessages(blocks, []), answeredCalls(saved));
+  const groups = liveBeside(saved, blocks, { three: { state: 'executing' } });
   expect(groups).toHaveLength(1);
   expect(groups[0]?.kind === 'agent' && groups[0].blocks.map(({ block }) => block)).toEqual([
     { kind: 'notice', level: 'warning', text: 'The provider is slow.' },
@@ -378,31 +427,49 @@ it('leaves out of a replayed turn what saved history shows, so the rest carries 
     { kind: 'tool', id: 'three' },
   ]);
   // Nothing in common with history: all of it shows.
-  const fresh = liveAfterSaved(groupLiveMessages(blocks.slice(5), []), answeredCalls(saved));
-  expect(fresh.groups[0]?.kind === 'agent' && fresh.groups[0].blocks).toHaveLength(2);
+  const fresh = liveBeside(saved, blocks.slice(5));
+  expect(fresh[0]?.kind === 'agent' && fresh[0].blocks).toHaveLength(2);
   // All of it saved, with nothing after: nothing is left to show.
-  expect(liveAfterSaved(groupLiveMessages(blocks.slice(0, 2), []), answeredCalls(saved))).toEqual({
-    groups: [],
-  });
+  expect(liveBeside(saved, blocks.slice(0, 2))).toEqual([]);
   // A notice kept from before someone's words, and the saved output going on after them.
-  const interrupted = liveAfterSaved(
-    groupLiveMessages(
+  const interrupted = liveBeside(saved, [
+    { kind: 'notice', level: 'warning', text: 'Slow.' },
+    { kind: 'tool', id: 'one' },
+    {
+      kind: 'message',
+      message: { role: 'user', content: [{ type: 'text', text: 'Stop.' }] },
+      opening: false,
+    },
+    { kind: 'tool', id: 'two' },
+    { kind: 'text', text: 'Stopping.' },
+  ]);
+  expect(interrupted.map((group) => group.kind)).toEqual(['agent', 'message', 'agent']);
+});
+
+it('tells a call from a saved one a provider gave the same id', () => {
+  const shown = (blocks: LiveBlock[], calls: Record<string, Partial<LiveTool>>) =>
+    liveBeside(
       [
-        { kind: 'notice', level: 'warning', text: 'Slow.' },
-        { kind: 'tool', id: 'one' },
-        {
-          kind: 'message',
-          message: { role: 'user', content: [{ type: 'text', text: 'Stop.' }] },
-          opening: false,
-        },
-        { kind: 'tool', id: 'two' },
-        { kind: 'text', text: 'Stopping.' },
+        { ...message('assistant', call('call')), turn_id: 'first' },
+        { ...message('user', result('call')), turn_id: 'first' },
       ],
-      [],
-    ),
-    answeredCalls(saved),
-  );
-  expect(interrupted.groups.map((group) => group.kind)).toEqual(['agent', 'message', 'agent']);
+      blocks,
+      calls,
+    ).flatMap((group) => (group.kind === 'agent' ? group.blocks.map(({ index }) => index) : []));
+  const blocks: LiveBlock[] = [
+    { kind: 'text', text: 'Looking.' },
+    { kind: 'tool', id: 'call' },
+    { kind: 'text', text: 'Found.' },
+  ];
+  expect(shown(blocks, { call: { turnId: 'first' } })).toEqual([2]);
+  // One still running, where the live turn began too late to show the one before it.
+  expect(shown(blocks, { call: { turnId: 'first', state: 'executing' } })).toEqual([0, 1, 2]);
+  // One of a later turn.
+  expect(shown(blocks, { call: { turnId: 'second' } })).toEqual([0, 1, 2]);
+  // A later one of the same turn, which the live turn keeps apart: only the first is saved.
+  const again: LiveBlock[] = [{ kind: 'tool', id: 'call#1' }, ...blocks];
+  const calls = { 'call#1': { id: 'call', turnId: 'first' }, call: { turnId: 'first' } };
+  expect(shown(again, calls)).toEqual([1, 2, 3]);
 });
 
 const words: Schema['ContentBlockView'] = { type: 'text', text: 'Hello.' };
@@ -448,8 +515,12 @@ it('shows the feed’s copy of someone’s words only when this tab did not send
       text: 'Stop.',
       item_id: itemId,
     });
-  expect(kinds([interrupt('item')], [sent, queued])).toEqual([]);
-  expect(kinds([interrupt('other')], [sent, queued])).toEqual(['message']);
+  expect(kinds([interrupt('item'), { kind: 'text', text: 'Stopped.' }], [sent, queued])).toEqual([
+    'user',
+    'agent',
+  ]);
+  // Another client's shows as the feed gives it, while this tab's own still waits.
+  expect(kinds([interrupt('other')], [sent, queued])).toEqual(['message', 'user']);
 });
 
 it('leaves out only this tab’s own blocks from an opening that carries others', () => {
@@ -499,6 +570,17 @@ it('leaves out only this tab’s own blocks from an opening that carries others'
     'turn_context',
     'text',
   ]);
+  // It shows where it was among them, and what came around it stays in order.
+  const around = groupLiveMessages(
+    [fed('theirs', true, context, report, item('item'), item('theirs'))],
+    [queued],
+  );
+  expect(
+    around.map((group) =>
+      group.kind === 'message' ? group.message.content.map((b) => b.type) : group.kind,
+    ),
+  ).toEqual([['turn_context', 'background_report'], 'user', ['inbox']]);
+  expect(new Set(around.map((group) => group.key)).size).toBe(3);
   // A send whose admission is unknown is told apart by its words, not hidden wholesale.
   const unresolved: Submission = { ...sent, state: 'uncertain' };
   delete unresolved.turnId;
@@ -663,6 +745,9 @@ it('places current activity before queued messages without implying they were de
   expect(activity(state)).toEqual({ index: 1, status: 'working' });
   state.blocks.splice(1, 0, { kind: 'text', text: 'The current turn already has output.' });
   expect(activity(state)).toEqual({ index: 2, status: 'working' });
+  // In the conversation, it is what the agent answers next.
+  state.submissions[1] = { ...state.submissions[1]!, delivery: 'appended' };
+  expect(activity(state)).toEqual({ index: 3, status: 'working' });
   state.submissions[1] = { ...state.submissions[1]!, state: 'delivered', turnId: 'turn' };
   expect(activity(state)).toEqual({ index: 3, status: 'working' });
 });

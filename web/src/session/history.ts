@@ -73,15 +73,37 @@ function shown(item: Item): ConversationMessage | undefined {
   return undefined;
 }
 
-/** The tool calls whose results `messages` hold. */
+const callOf = (turnId: string | null | undefined, id: string) => `${turnId ?? ''}:${id}`;
+/** How many results `messages` hold for each tool call, by its turn and its id. */
 export function answeredCalls(messages: readonly ConversationMessage[]) {
-  return new Set(
-    messages.flatMap((message) =>
-      message.content.flatMap((block) =>
-        block.type === 'tool_result' && block.tool_use_id ? [block.tool_use_id] : [],
-      ),
-    ),
-  );
+  const answered = new Map<string, number>();
+  for (const message of messages)
+    for (const block of message.content) {
+      if (block.type !== 'tool_result' || !block.tool_use_id) continue;
+      const call = callOf(message.turn_id, block.tool_use_id);
+      answered.set(call, (answered.get(call) ?? 0) + 1);
+    }
+  return answered;
+}
+/**
+ * The keys of the finished calls among `tools`, in the order they were made, whose results history
+ * holds, as {@link answeredCalls} counts them. A provider may use an id again in a later turn, or
+ * later in the same one, so a call is told by its turn and by how many of its id came before it.
+ */
+export function savedCalls(
+  tools: Readonly<Record<string, { id: string; turnId?: string | undefined; state: string }>>,
+  answered: ReadonlyMap<string, number>,
+): ReadonlySet<string> {
+  const made = new Map<string, number>();
+  const saved = new Set<string>();
+  for (const [key, tool] of Object.entries(tools)) {
+    const call = callOf(tool.turnId, tool.id);
+    const nth = (made.get(call) ?? 0) + 1;
+    made.set(call, nth);
+    if (['completed', 'error'].includes(tool.state) && nth <= (answered.get(call) ?? 0))
+      saved.add(key);
+  }
+  return saved;
 }
 
 /** Whether a message answers tool calls, which the message before it made. */

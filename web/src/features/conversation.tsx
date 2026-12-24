@@ -72,6 +72,7 @@ import {
   groupAgentMessages,
   groupLiveMessages,
   liveAfterSaved,
+  savedThrough,
   groupToolResults,
   isInput,
   messageText,
@@ -299,9 +300,10 @@ export function Conversation({ state }: { state: SessionState }) {
   const said = useMemo(() => speakers(messages, showTurnContext), [messages, showTurnContext]);
   // What saved history shows already is not shown again.
   const answered = useMemo(() => answeredCalls(state.saved?.messages ?? []), [state.saved]);
-  const { groups: live } = useMemo(
-    () => liveAfterSaved(groupLiveMessages(state.blocks, state.submissions), answered),
-    [state.blocks, state.submissions, answered],
+  const through = savedThrough(state, answered);
+  const live = useMemo(
+    () => liveAfterSaved(groupLiveMessages(state.blocks, state.submissions), through),
+    [state.blocks, state.submissions, through],
   );
   const activity = responseActivityIndicator(state, live);
   // Live, the same: the agent's words head a block only after someone else's.
@@ -909,7 +911,7 @@ export function Conversation({ state }: { state: SessionState }) {
                           {liveHeaded(index) && (
                             <MessageHeader
                               author="Agent"
-                              status={isSessionRunning(state) ? 'Live' : 'Saving…'}
+                              status={running && !group.blocks[0]?.block.ended ? 'Live' : 'Saving…'}
                             />
                           )}
                           <LiveBlocks
@@ -917,7 +919,11 @@ export function Conversation({ state }: { state: SessionState }) {
                             state={state}
                             fold={foldSteps}
                             expandThinking={expandThinking}
-                            ended={!running || liveSaysAfter.after[index]!}
+                            ended={
+                              !running ||
+                              Boolean(group.blocks[0]?.block.ended) ||
+                              liveSaysAfter.after[index]!
+                            }
                             hold={showLatest}
                           />
                           {appendActivity && waiting?.index === index + 1 && (
@@ -1287,7 +1293,7 @@ function LiveBlocks({
         key={block.id}
         tool={state.tools[block.id]}
         sessionId={state.id}
-        turnId={state.turnId}
+        turnId={state.tools[block.id]?.turnId}
       />
     ) : block.kind === 'thinking' ? (
       <Thinking
@@ -1315,7 +1321,8 @@ function LiveBlocks({
     part,
     step,
     key: ({ block, index }) => (block.kind === 'tool' ? block.id : `live:${index}`),
-    call: ({ block }) => (block.kind === 'tool' ? `${state.turnId ?? ''}:${block.id}` : undefined),
+    call: ({ block }) =>
+      block.kind === 'tool' ? `${state.tools[block.id]?.turnId ?? ''}:${block.id}` : undefined,
     render,
   });
 }

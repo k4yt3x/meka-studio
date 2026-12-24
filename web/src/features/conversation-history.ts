@@ -5,11 +5,12 @@ import {
   type SessionState,
   type Submission,
 } from '../session/controller';
-import type { ConversationMessage } from '../session/history';
+import { savedCalls, type ConversationMessage } from '../session/history';
 import type { SessionNotice } from '../session/notices';
 import { stopLabel } from '../session/turn-summary';
 import { formatSize } from '../files/paths';
 
+type ConversationBlock = Schema['ContentBlockView'];
 export type ToolUseBlock = Extract<Schema['ContentBlockView'], { type: 'tool_use' }>;
 export type ToolResultBlock = Extract<Schema['ContentBlockView'], { type: 'tool_result' }>;
 
@@ -384,8 +385,38 @@ export function resultParts(content: readonly Schema['ToolResultContentView'][])
 }
 
 type AgentBlock = Exclude<LiveBlock, { kind: 'submission' | 'message' }>;
+/** Whether an inbox item in the conversation is `submission`, told by its words until it is named. */
+function isItem(submission: Submission, item: Extract<ConversationBlock, { type: 'inbox' }>) {
+  return submission.itemId
+    ? submission.itemId === item.item_id
+    : ['sending', 'uncertain'].includes(submission.state) && submission.body.message === item.body;
+}
+/**
+ * Where among `blocks` the agent read a message sent to its inbox: where the feed brought it, or
+ * the last place it was given, which stands once it has been read. -1 while it waits.
+ */
+function readAt(blocks: readonly LiveBlock[], submission: Submission) {
+  const announced = blocks.findIndex(
+    (block) =>
+      block.kind === 'message' &&
+      block.message.content.some((item) => item.type === 'inbox' && isItem(submission, item)),
+  );
+  if (announced >= 0 || ['sending', 'accepted', 'uncertain'].includes(submission.state))
+    return announced;
+  return blocks
+    .map((block) => block.kind === 'submission' && block.key === submission.key)
+    .lastIndexOf(true);
+}
+/**
+ * The running turn as it reads: the agent's output, and what others said where the agent read it.
+ * This tab's messages the agent has not read come last.
+ */
 export function groupLiveMessages(blocks: LiveBlock[], submissions: Submission[]) {
-  const pending = new Map(submissions.filter((s) => s.preview).map((s) => [s.key, s]));
+  const turns = new Map(
+    submissions.flatMap((s) => (s.preview && s.kind === 'turn' ? [[s.key, s]] : [])),
+  );
+  const queued = submissions.filter((s) => s.preview && s.kind === 'inbox');
+  const places = new Map(queued.map((s) => [s, readAt(blocks, s)]));
   // This tab shows its own words as it sent them, so the feed's copy of them is left out, block by
   // block, since an opening also carries whatever else was waiting: someone's inbox item, or a
   // report of background work. A turn's own words are known by its ID; while a send awaits
@@ -393,7 +424,6 @@ export function groupLiveMessages(blocks: LiveBlock[], submissions: Submission[]
   const ownTurns = new Set(
     submissions.flatMap((s) => (s.preview && s.kind === 'turn' && s.turnId ? [s.turnId] : [])),
   );
-  const ownItems = new Set(submissions.flatMap((s) => (s.preview && s.itemId ? [s.itemId] : [])));
   const unadmitted = submissions.filter((s) => s.kind === 'turn' && !s.turnId && s.preview);
   const admitting = unadmitted.some((s) => s.state === 'sending');
   // Meka writes no words for an empty message. Before 0.87.0 it put a skill's body after them,
@@ -407,14 +437,6 @@ export function groupLiveMessages(blocks: LiveBlock[], submissions: Submission[]
     unresolved.some(
       ({ message, skill }) => words === message || (skill && words.startsWith(message + '\n\n')),
     );
-  // An inbox item names its ID in the conversation; before the POST answers with it, its words.
-  const unidentified = new Set(
-    submissions.flatMap((s) =>
-      s.kind === 'inbox' && !s.itemId && s.preview && ['sending', 'uncertain'].includes(s.state)
-        ? [s.body.message]
-        : [],
-    ),
-  );
   const groups: (
     | { kind: 'user'; key: string; submission: Submission }
     | { kind: 'message'; key: string; message: ConversationMessage }
@@ -425,10 +447,13 @@ export function groupLiveMessages(blocks: LiveBlock[], submissions: Submission[]
     if (previous?.kind === 'agent') previous.blocks.push({ block, index });
     else groups.push({ kind: 'agent', key: `agent-${index}`, blocks: [{ block, index }] });
   };
+  const sent = (submission: Submission) =>
+    groups.push({ kind: 'user', key: submission.key, submission });
   blocks.forEach((block, index) => {
     if (block.kind === 'submission') {
-      const submission = pending.get(block.key);
-      if (submission) groups.push({ kind: 'user', key: submission.key, submission });
+      const submission =
+        turns.get(block.key) ?? queued.find((s) => s.key === block.key && places.get(s) === index);
+      if (submission) sent(submission);
       return;
     }
     if (block.kind === 'message') {
@@ -443,57 +468,66 @@ export function groupLiveMessages(blocks: LiveBlock[], submissions: Submission[]
         (admitting ||
           sentWords(words) ||
           Boolean(message.turn_id && ownTurns.has(message.turn_id)));
-      const content = message.content.filter((b) =>
-        b.type === 'inbox'
-          ? !((b.item_id && ownItems.has(b.item_id)) || unidentified.has(b.body))
-          : !(ownOpening && ['text', 'invocation', 'image', 'turn_context'].includes(b.type)),
-      );
-      // Work that finished while the reply was written follows the reply and carries the turn on,
-      // so it stays in the turn, as a report at a tool round's end does.
-      if (!opening && content.length && content.every((b) => b.type === 'background_report'))
-        for (const report of content)
-          agent({ kind: 'report', tasks: report.task_ids, text: report.text }, index);
-      else if (content.some((b) => b.type !== 'turn_context'))
-        groups.push({ kind: 'message', key: `message-${index}`, message: { ...message, content } });
+      let content: ConversationBlock[] = [];
+      let key = `message-${index}`;
+      const others = () => {
+        if (content.every((b) => b.type === 'turn_context')) return;
+        // Work that finished while the reply was written follows the reply and carries the turn on,
+        // so it stays in the turn, as a report at a tool round's end does.
+        if (!opening && content.every((b) => b.type === 'background_report'))
+          for (const report of content)
+            agent({ kind: 'report', tasks: report.task_ids, text: report.text }, index);
+        else groups.push({ kind: 'message', key, message: { ...message, content } });
+        key += '+';
+        content = [];
+      };
+      for (const b of message.content) {
+        const own = b.type === 'inbox' && queued.find((s) => isItem(s, b));
+        if (own) {
+          if (places.get(own) !== index) continue;
+          others();
+          sent(own);
+        } else if (!(
+          ownOpening && ['text', 'invocation', 'image', 'turn_context'].includes(b.type)
+        ))
+          content.push(b);
+      }
+      others();
       return;
     }
     if (block.kind === 'text' && !block.text.trim()) return;
     agent(block, index);
   });
+  for (const [submission, place] of places) if (place < 0) sent(submission);
   return groups;
 }
 
 export type LiveGroup = ReturnType<typeof groupLiveMessages>[number];
 
 /**
- * The live groups without the agent's output that saved history shows already: a turn replayed on
- * reconnect starts again from its beginning, so what came up to the last tool call history holds
- * with its result is left out; one still running shows its progress here. Notices stay, which
- * history does not keep.
+ * The last of `blocks` that saved history shows, as `answered` counts its calls, or -1. A turn
+ * replayed on reconnect starts again from its beginning, so what came up to the last call history
+ * holds with its result is there; one still running shows its progress live.
  */
-export function liveAfterSaved(
-  groups: readonly LiveGroup[],
-  savedCalls: ReadonlySet<string>,
-): { groups: LiveGroup[] } {
-  let last: { group: number; block: number } | undefined;
-  groups.forEach((group, groupIndex) => {
-    if (group.kind === 'agent')
-      group.blocks.forEach(({ block }, blockIndex) => {
-        if (block.kind === 'tool' && savedCalls.has(block.id))
-          last = { group: groupIndex, block: blockIndex };
-      });
-  });
-  if (!last) return { groups: [...groups] };
-  const through = last;
-  const left = groups.flatMap((group, groupIndex): LiveGroup[] => {
-    if (group.kind !== 'agent' || groupIndex > through.group) return [group];
+export function savedThrough(
+  { blocks, tools }: Pick<SessionState, 'blocks' | 'tools'>,
+  answered: ReadonlyMap<string, number>,
+) {
+  const saved = savedCalls(tools, answered);
+  return blocks.map((block) => block.kind === 'tool' && saved.has(block.id)).lastIndexOf(true);
+}
+/**
+ * The live groups without the agent's output `through` the last block saved history shows. Notices
+ * stay, which history does not keep.
+ */
+export function liveAfterSaved(groups: readonly LiveGroup[], through: number): LiveGroup[] {
+  return groups.flatMap((group): LiveGroup[] => {
+    if (group.kind !== 'agent') return [group];
     const blocks = group.blocks.filter(
-      ({ block }, blockIndex) =>
-        block.kind === 'notice' || (groupIndex === through.group && blockIndex > through.block),
+      ({ block, index }) => block.kind === 'notice' || index > through,
     );
     return blocks.length ? [{ ...group, blocks }] : [];
   });
-  return { groups: left };
 }
 
 /**
@@ -588,6 +622,7 @@ export function responseActivityIndicator(
     const submission = group.submission;
     if (
       submission.state === 'running' ||
+      submission.delivery === 'appended' ||
       (submission.state === 'delivered' && (!turnId || submission.turnId === turnId))
     )
       break;

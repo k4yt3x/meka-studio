@@ -7,7 +7,7 @@ import {
   type Query,
   type Schema,
 } from '../api/client';
-import { SessionController, UnsentMessage } from './controller';
+import { SessionController, UnsentMessage, type LiveBlock } from './controller';
 import { FakeHistory } from './fake-history';
 import type { ConversationMessage } from './history';
 import { emptyComposerOptions } from './composer-options';
@@ -387,8 +387,11 @@ it('drops a shown interrupt once a refresh finds it saved, whatever order its ke
   };
   await f.event('message.appended', { turn_id: 'remote', role: 'user', content: [interrupt] });
   expect(f.state().blocks.at(-1)).toMatchObject({ kind: 'message', opening: false });
+  await f.event('assistant_text.delta', { turn_id: 'remote', text: 'Stopping' });
+  // Meka saves the reply it cut along with it.
   f.history.sayAll([
     remoteOpening,
+    { role: 'assistant', content: [{ type: 'text', text: 'Partial answer' }], turn_id: 'remote' },
     {
       role: 'user',
       content: [Object.fromEntries(Object.entries(interrupt).reverse()) as typeof interrupt],
@@ -396,7 +399,23 @@ it('drops a shown interrupt once a refresh finds it saved, whatever order its ke
     },
   ]);
   await f.controller.refresh('s');
-  expect(f.state().blocks).toEqual([{ kind: 'text', text: 'Partial answer' }]);
+  expect(f.state().blocks).toEqual([{ kind: 'text', text: 'Stopping' }]);
+});
+
+it('keeps what a turn has written when a reconnect hands its opening over again', async () => {
+  const f = await fixture();
+  f.session.turn_in_flight = true;
+  await f.event('turn.started', { turn_id: 'remote' });
+  await f.event('assistant_text.delta', { turn_id: 'remote', text: 'Working' });
+  f.history.sayAll([remoteOpening]);
+  await f.controller.refresh('s');
+  await f.event('message.appended', {
+    turn_id: 'remote',
+    role: 'user',
+    content: remoteOpening.content,
+    resumed: true,
+  });
+  expect(f.state().blocks).toEqual([{ kind: 'text', text: 'Working' }]);
 });
 
 it('drops a shown opening once a refresh finds it saved', async () => {
@@ -1425,7 +1444,6 @@ it('applies a pending POST receipt to the replacement entry after reconnecting t
   expect(await sending).toBe(true);
   await vi.waitFor(() => expect(f.state().loading).toBe(false));
   expect(f.state().submissions[0]).toMatchObject({ key, state: 'accepted', preview: true });
-  expect(f.state().blocks).toEqual([{ kind: 'submission', key }]);
   expect(f.api.mutate).toHaveBeenCalledOnce();
 });
 
@@ -1477,7 +1495,7 @@ it('shows a submission before POST acknowledgment, preserves it across navigatio
     { message: 'Check the workspace.', class: 'steer' },
     'inbox',
   );
-  await vi.waitFor(() => expect(f.state().blocks).toHaveLength(1));
+  await vi.waitFor(() => expect(f.state().submissions).toHaveLength(1));
   const submission = f.state().submissions[0]!;
   expect(submission).toMatchObject({
     state: 'sending',
@@ -1485,7 +1503,6 @@ it('shows a submission before POST acknowledgment, preserves it across navigatio
     body: { message: 'Check the workspace.' },
   });
   expect(Number.isFinite(Date.parse(submission.createdAt))).toBe(true);
-  expect(f.state().blocks).toEqual([{ kind: 'submission', key: submission.key }]);
   f.controller.select(undefined);
   f.controller.select('s');
   expect(f.state().feed).toBe('connected');
@@ -1494,10 +1511,7 @@ it('shows a submission before POST acknowledgment, preserves it across navigatio
   f.session.turn_in_flight = true;
   await f.event('turn.started', { turn_id: 'turn' });
   await f.event('assistant_text.delta', { turn_id: 'turn', text: 'Checking.' });
-  expect(f.state().blocks).toEqual([
-    { kind: 'submission', key: submission.key },
-    { kind: 'text', text: 'Checking.' },
-  ]);
+  expect(f.state().blocks).toEqual([{ kind: 'text', text: 'Checking.' }]);
   acknowledge({
     item_id: 'item',
     session_id: 's',
@@ -1507,17 +1521,18 @@ it('shows a submission before POST acknowledgment, preserves it across navigatio
     replayed: false,
   });
   expect(await sending).toBe(true);
-  await f.event('inbox.delivered', { item_ids: ['item'], turn_id: 'turn' });
-  expect(f.state().submissions[0]?.preview).toBe(true);
+  expect(f.state().submissions[0]).toMatchObject({ state: 'accepted', preview: true });
   f.history.sayAll([
     { role: 'user', content: [{ type: 'text', text: '[Server envelope]\nCheck the workspace.' }] },
-    { role: 'assistant', content: [{ type: 'text', text: 'Done.' }] },
   ]);
+  // The reply had begun before Meka answered, so only the history says where it was read.
+  await f.event('inbox.delivered', { item_ids: ['item'], turn_id: 'turn' });
+  await vi.waitFor(() => expect(f.state().submissions[0]?.preview).toBe(false));
+  f.history.sayAll([{ role: 'assistant', content: [{ type: 'text', text: 'Done.' }] }]);
   f.session.turn_in_flight = false;
   await f.event('turn.finished', { turn_id: 'turn' });
-  await vi.waitFor(() => expect(f.state().submissions[0]?.preview).toBe(false));
+  await vi.waitFor(() => expect(f.state().blocks).toEqual([]));
   expect(f.state().saved?.messages).toEqual(f.history.messages());
-  expect(f.state().blocks).toEqual([]);
 });
 
 it('keeps a queued identical message while the preceding message is reconciled', async () => {
@@ -1547,9 +1562,363 @@ it('keeps a queued identical message while the preceding message is reconciled',
   await f.event('turn.finished', { turn_id: 'first-turn' });
   await vi.waitFor(() => expect(f.state().loading).toBe(false));
   expect(f.state().submissions.map((s) => s.preview)).toEqual([false, true]);
-  expect(f.state().blocks).toEqual([{ kind: 'submission', key: queued.key }]);
   await f.event('turn.started', { turn_id: 'queued-turn' });
-  expect(f.state().blocks).toEqual([{ kind: 'submission', key: queued.key }]);
+  expect(f.state().submissions[1]).toMatchObject({ key: queued.key, state: 'accepted' });
+});
+
+/** Holds what reads the history until the returned function lets it through. */
+function holdHistory(api: ApiClient) {
+  const get = vi.mocked(api.get).getMockImplementation()!;
+  let land!: () => void;
+  const landed = new Promise<void>((resolve) => (land = resolve));
+  vi.mocked(api.get).mockImplementation(async (path, query, signal) => {
+    if (path.endsWith('/history')) await landed;
+    return get(path, query, signal);
+  });
+  return land;
+}
+
+it('shows a turn that ended until the history holds it, though the next has started', async () => {
+  const f = await fixture();
+  f.session.turn_in_flight = true;
+  await f.event('turn.started', { turn_id: 'first' });
+  await f.event('tool_call.composing', { turn_id: 'first', id: 'call', name: 'shell_execute' });
+  await f.event('tool_call.completed', {
+    turn_id: 'first',
+    id: 'call',
+    content: [{ type: 'text', text: 'Built.' }],
+    is_error: false,
+  });
+  await f.event('assistant_text.delta', { turn_id: 'first', text: 'Done.' });
+  const land = holdHistory(f.api);
+  f.history.sayAll([
+    { role: 'assistant', content: [{ type: 'text', text: 'Done.' }], turn_id: 'first' },
+  ]);
+  await f.event('turn.finished', { turn_id: 'first' });
+  await f.event('turn.started', { turn_id: 'second' });
+  await f.event('message.appended', {
+    turn_id: 'second',
+    role: 'user',
+    content: [{ type: 'text', text: 'Next.' }],
+  });
+  await f.event('assistant_text.delta', { turn_id: 'second', text: 'On it.' });
+  // A provider may name its calls alike in every turn.
+  await f.event('tool_call.composing', { turn_id: 'second', id: 'call', name: 'file_read' });
+  const next = [
+    { kind: 'message', opening: true },
+    { kind: 'text', text: 'On it.' },
+    { kind: 'tool', id: 'call' },
+  ];
+  expect(f.state().blocks).toMatchObject([
+    { kind: 'tool', ended: true },
+    { kind: 'text', text: 'Done.', ended: true },
+    ...next,
+  ]);
+  const before = f.state().blocks[0]!;
+  expect(before.kind === 'tool' && f.state().tools[before.id]).toMatchObject({
+    name: 'shell_execute',
+    content: [{ type: 'text', text: 'Built.' }],
+  });
+  expect(f.state().tools.call).toMatchObject({ name: 'file_read' });
+  land();
+  await vi.waitFor(() => expect(f.state().saved?.messages).toHaveLength(1));
+  expect(f.state().blocks).toMatchObject(next);
+  expect(f.state().blocks.some((block) => block.ended)).toBe(false);
+});
+
+it('reads the history again when a turn sent during the read is under way by its end', async () => {
+  const f = await fixture();
+  f.session.turn_in_flight = true;
+  await f.event('turn.started', { turn_id: 'first' });
+  await f.event('assistant_text.delta', { turn_id: 'first', text: 'Done.' });
+  f.history.sayAll([
+    { role: 'assistant', content: [{ type: 'text', text: 'Done.' }], turn_id: 'first' },
+  ]);
+  const land = holdHistory(f.api);
+  await f.event('turn.finished', { turn_id: 'first' });
+  vi.spyOn(f.api, 'mutate').mockResolvedValueOnce({ id: 'second' });
+  await f.controller.submit('s', { message: 'Next.', detach: true }, 'turn');
+  await f.event('turn.started', { turn_id: 'second' });
+  await f.event('assistant_text.delta', { turn_id: 'second', text: 'On it.' });
+  f.history.sayAll([
+    { role: 'user', content: [{ type: 'text', text: 'Next.' }], turn_id: 'second' },
+  ]);
+  land();
+  await vi.waitFor(() => expect(f.state().saved?.messages).toHaveLength(2));
+  expect(f.state().blocks).toEqual([{ kind: 'text', text: 'On it.' }]);
+});
+
+it('does not show a turn twice when the next one starts before the history read lands', async () => {
+  const f = await fixture();
+  f.session.turn_in_flight = true;
+  await f.event('turn.started', { turn_id: 'first' });
+  await f.event('assistant_text.delta', { turn_id: 'first', text: 'Done.' });
+  f.history.sayAll([
+    { role: 'assistant', content: [{ type: 'text', text: 'Done.' }], turn_id: 'first' },
+  ]);
+  // Meka has the next turn under way by the read, and the feed has yet to say so.
+  await f.event('turn.finished', { turn_id: 'first' });
+  await vi.waitFor(() => expect(f.state().saved?.messages).toHaveLength(1));
+  expect(f.state().blocks).toEqual([]);
+  await f.event('turn.started', { turn_id: 'second' });
+  expect(f.state().blocks).toEqual([]);
+});
+
+it('keeps the words of a new turn apart from those of the one before', async () => {
+  const f = await fixture();
+  f.session.turn_in_flight = true;
+  await f.event('turn.started', { turn_id: 'first' });
+  await f.event('assistant_text.delta', { turn_id: 'first', text: 'First.' });
+  // The first turn's end never came, so its history is read as the next one starts.
+  const land = holdHistory(f.api);
+  f.history.sayAll([
+    { role: 'assistant', content: [{ type: 'text', text: 'First.' }], turn_id: 'first' },
+  ]);
+  await f.event('turn.started', { turn_id: 'second' });
+  await f.event('assistant_text.delta', { turn_id: 'second', text: 'Second.' });
+  expect(f.state().blocks).toEqual([
+    { kind: 'text', text: 'First.', ended: true },
+    { kind: 'text', text: 'Second.' },
+  ]);
+  land();
+  await vi.waitFor(() => expect(f.state().saved?.messages).toHaveLength(1));
+  expect(f.state().blocks).toEqual([{ kind: 'text', text: 'Second.' }]);
+});
+
+it('gives a message that waited through a turn no place in it once the next has started', async () => {
+  const f = await steered();
+  await f.roundEnds('one');
+  await f.says('Not read yet.');
+  expect(f.state().blocks).toContainEqual(f.place);
+  holdHistory(f.api);
+  await f.event('turn.canceled', { turn_id: 'turn', reason: 'client' });
+  await f.event('turn.started', { turn_id: 'next', source: 'inbox', item_ids: ['item'] });
+  expect(f.state().blocks).toEqual([
+    { kind: 'tool', id: 'one', ended: true },
+    { kind: 'text', text: 'Not read yet.', ended: true },
+  ]);
+});
+
+/** A turn running a tool, with a message sent meanwhile, as Meka's queue holds it. */
+async function steered(messageClass = 'steer') {
+  const f = await fixture();
+  f.session.turn_in_flight = true;
+  await f.event('turn.started', { turn_id: 'turn' });
+  await f.event('tool_call.composing', { turn_id: 'turn', id: 'one', name: 'shell_execute' });
+  vi.spyOn(f.api, 'mutate').mockResolvedValueOnce({ item_id: 'item', state: 'pending' });
+  await f.controller.submit('s', { message: 'Also this.', class: messageClass }, 'inbox');
+  const item: Schema['InboxItemView'] = {
+    id: 'item',
+    session_id: 's',
+    class: messageClass,
+    retry_until: '2026-09-17T01:00:00Z',
+    state: 'pending',
+    created_at: '',
+  };
+  f.inbox.items = [item];
+  vi.mocked(f.api.get).mockClear();
+  const place: LiveBlock = { kind: 'submission', key: f.state().submissions[0]!.key };
+  return {
+    ...f,
+    item,
+    place,
+    reads: () => vi.mocked(f.api.get).mock.calls.map(([path]) => path.split('/').at(-1)),
+    /** The tool ends, and with it the round, where Meka reads what waits. */
+    roundEnds: (id: string) =>
+      f.event('tool_call.completed', { turn_id: 'turn', id, content: [], is_error: false }),
+    says: (text: string) => f.event('assistant_text.delta', { turn_id: 'turn', text }),
+  };
+}
+
+it('puts a steer ahead of the reply that read it, as the reply begins', async () => {
+  const f = await steered();
+  expect(f.state().blocks).toEqual([{ kind: 'tool', id: 'one' }]);
+  await f.roundEnds('one');
+  f.item.state = 'appended';
+  await f.says('On ');
+  await f.says('it.');
+  await vi.waitFor(() =>
+    expect(f.state().submissions[0]).toMatchObject({ state: 'delivered', turnId: 'turn' }),
+  );
+  const blocks = [{ kind: 'tool', id: 'one' }, f.place, { kind: 'text', text: 'On it.' }];
+  expect(f.state().blocks).toEqual(blocks);
+  // Meka's own word of it, once the reply is written, finds it in place.
+  await f.event('inbox.delivered', { item_ids: ['item'], turn_id: 'turn' });
+  expect(f.state().blocks).toEqual(blocks);
+  expect(f.reads()).toEqual(['inbox']);
+});
+
+it('keeps a steer waiting through a reply already asked for when it was sent', async () => {
+  const f = await steered();
+  await f.roundEnds('one');
+  await f.says('Not read yet.');
+  await vi.waitFor(() => expect(f.reads()).toEqual(['inbox']));
+  await Promise.resolve();
+  expect(f.state().submissions[0]?.state).toBe('accepted');
+  await f.event('tool_call.composing', { turn_id: 'turn', id: 'two', name: 'shell_execute' });
+  await f.roundEnds('two');
+  f.item.state = 'appended';
+  await f.says('Read.');
+  await vi.waitFor(() => expect(f.state().submissions[0]?.state).toBe('delivered'));
+  // Of the places it was given, the last is where it was read.
+  expect(f.state().blocks.slice(-3)).toEqual([
+    { kind: 'tool', id: 'two' },
+    f.place,
+    { kind: 'text', text: 'Read.' },
+  ]);
+});
+
+it('does not take a late answer about the queue for the reply it was asked for', async () => {
+  const f = await steered();
+  let answer!: (inbox: Schema['InboxListResponse']) => void;
+  vi.mocked(f.api.get).mockImplementationOnce(
+    <T>() => new Promise<T>((resolve) => (answer = resolve as typeof answer)),
+  );
+  await f.roundEnds('one');
+  await f.says('Not read yet.');
+  await f.event('tool_call.composing', { turn_id: 'turn', id: 'two', name: 'shell_execute' });
+  await f.roundEnds('two');
+  answer({ session_id: 's', items: [{ ...f.item, state: 'appended' }] });
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(f.state().submissions[0]?.state).toBe('accepted');
+});
+
+it('leaves a queued message out of the replies of the turn it waits for', async () => {
+  const f = await steered('followup');
+  await f.roundEnds('one');
+  await f.says('Still working.');
+  expect(f.reads()).toEqual([]);
+  expect(f.state().blocks).toEqual([
+    { kind: 'tool', id: 'one' },
+    { kind: 'text', text: 'Still working.' },
+  ]);
+});
+
+it('puts an interrupt that cut a reply before its words after what was cut', async () => {
+  const f = await steered('interrupt');
+  await f.roundEnds('one');
+  await f.event('thinking.delta', { turn_id: 'turn', text: 'Hmm.' });
+  await vi.waitFor(() => expect(f.reads()).toEqual(['inbox']));
+  f.item.state = 'appended';
+  await f.event('notice', { turn_id: 'turn', level: 'info', text: 'Interrupted the answer.' });
+  await f.event('thinking.delta', { turn_id: 'turn', text: 'Right.' });
+  await vi.waitFor(() => expect(f.state().submissions[0]?.state).toBe('delivered'));
+  expect(f.state().blocks.slice(-4)).toEqual([
+    { kind: 'thinking', text: 'Hmm.' },
+    { kind: 'notice', level: 'info', text: 'Interrupted the answer.' },
+    f.place,
+    { kind: 'thinking', text: 'Right.' },
+  ]);
+});
+
+it('puts what a reply not streamed read ahead of it', async () => {
+  const f = await steered();
+  await f.roundEnds('one');
+  // The whole reply comes after Meka says what it read.
+  await f.event('inbox.delivered', { item_ids: ['item'], turn_id: 'turn' });
+  await f.says('On it.');
+  expect(f.state().blocks).toEqual([
+    { kind: 'tool', id: 'one' },
+    f.place,
+    { kind: 'text', text: 'On it.' },
+  ]);
+  expect(f.reads()).toEqual([]);
+});
+
+it('takes a message the feed brought as read once the reply to it begins', async () => {
+  const f = await steered();
+  await f.roundEnds('one');
+  await f.says('Done.');
+  await vi.waitFor(() => expect(f.reads()).toEqual(['inbox']));
+  await f.event('message.appended', {
+    turn_id: 'turn',
+    role: 'user',
+    content: [{ type: 'inbox', body: 'Also this.', text: 'Also this.', item_id: 'item' }],
+  });
+  expect(f.state().submissions[0]).toMatchObject({ state: 'accepted', delivery: 'appended' });
+  await f.says('That too.');
+  expect(f.state().submissions[0]).toMatchObject({ state: 'delivered', turnId: 'turn' });
+  expect(f.reads()).toEqual(['inbox']);
+});
+
+it('shows what came before a message history holds from there alone', async () => {
+  const f = await fixture();
+  f.session.turn_in_flight = true;
+  await f.event('turn.started', { turn_id: 'turn' });
+  const says = (text: string) => f.event('assistant_text.delta', { turn_id: 'turn', text });
+  const steer = (id: string): ConversationMessage => ({
+    role: 'user',
+    content: [{ type: 'inbox', body: id, text: id, item_id: id }],
+    turn_id: 'turn',
+  });
+  const appended = (id: string) =>
+    f.event('message.appended', { turn_id: 'turn', role: 'user', content: steer(id).content });
+  const reply = (text: string): ConversationMessage => ({
+    role: 'assistant',
+    content: [{ type: 'text', text }],
+    turn_id: 'turn',
+  });
+  await says('First.');
+  await f.event('notice', { turn_id: 'turn', level: 'info', text: 'Slow.' });
+  await appended('one');
+  await says('Second.');
+  // History is read while the reply to the message is written, as when the page opens mid-turn.
+  f.history.sayAll([reply('First.'), steer('one')]);
+  await f.controller.refresh('s');
+  const notice = { kind: 'notice', level: 'info', text: 'Slow.' };
+  expect(f.state().blocks).toEqual([notice, { kind: 'text', text: 'Second.' }]);
+  // Read ahead of the feed, it holds a message the feed has yet to bring.
+  f.history.sayAll([reply('Second.'), steer('two')]);
+  await f.controller.refresh('s');
+  await appended('two');
+  await says('Third.');
+  expect(f.state().blocks).toEqual([notice, { kind: 'text', text: 'Third.' }]);
+});
+
+it.each([
+  ['as the reply begins, when the session counts it', 1],
+  ['once Meka says it was read, otherwise', 0],
+])('reads where another client’s steer was read %s', async (_, counted) => {
+  const f = await fixture(true, undefined, { inbox_pending: counted });
+  f.session.turn_in_flight = true;
+  await f.event('turn.started', { turn_id: 'turn' });
+  await f.event('tool_call.composing', { turn_id: 'turn', id: 'one', name: 'shell_execute' });
+  await f.event('tool_call.completed', {
+    turn_id: 'turn',
+    id: 'one',
+    content: [],
+    is_error: false,
+  });
+  f.inbox.items = [
+    {
+      id: 'theirs',
+      session_id: 's',
+      class: 'steer',
+      retry_until: '2026-09-17T01:00:00Z',
+      state: 'appended',
+      created_at: '',
+    },
+  ];
+  f.session.inbox_pending = 0;
+  f.history.sayAll([
+    {
+      role: 'user',
+      content: [{ type: 'inbox', body: 'Theirs.', text: 'Theirs.', item_id: 'theirs' }],
+      turn_id: 'turn',
+    },
+  ]);
+  const saved = () => f.state().saved?.messages.length;
+  await f.event('assistant_text.delta', { turn_id: 'turn', text: 'On it.' });
+  if (counted) await vi.waitFor(() => expect(saved()).toBe(1));
+  else {
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(saved()).toBe(0);
+  }
+  vi.mocked(f.api.get).mockClear();
+  await f.event('inbox.delivered', { item_ids: ['theirs'], turn_id: 'turn' });
+  await vi.waitFor(() => expect(saved()).toBe(1));
+  // Shown already, it is not read again.
+  expect(vi.mocked(f.api.get).mock.calls.length > 0).toBe(!counted);
 });
 
 it.each(['appended', 'absent'])(

@@ -16,11 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Breaking:** Meka Studio requires Meka 0.98.0 or newer.
 - The desktop app comes with Meka 0.98.0.
+- A steer stays below the agent's work until the agent reads it, then moves to where it was read.
 
 ### Fixed
 
 - A tool the agent calls through Meka's `tool_call` keeps its name in saved turns.
 - A sign-in that a rejected code ended offers to start again, not to finish.
+- A schedule or another client's steer read mid-turn no longer disappears until the turn ends.
+- A reply followed by a steer no longer shows twice after reloading mid-turn.
+- A finished reply no longer disappears while the next turn starts.
+- Live output no longer disappears when a provider uses the same tool call ID again.
 
 ### Security
 
