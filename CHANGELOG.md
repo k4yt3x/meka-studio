@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.52.0] - 2026-12-24
+
 ### Added
 
 - Accounts for Gemini, by an API key or a Google AI subscription.
@@ -24,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A steer stays below the agent's work until the agent reads it, then moves to where it was read.
 - A sub-agent's call shows what the agent gets back, without a list of the sub-agent's own calls.
 - Every running sub-agent's call links to its session, not only the two most recent.
+- A find bar's buttons, pressed with a pointer, leave the focus in its field.
 
 ### Fixed
 
@@ -38,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A diagram that cannot be drawn no longer makes the page reload.
 - Meka's version and settings show as they are after it restarts, without reloading the page.
 - The editor's right-click menu is readable again, in the colors of the app's own menus.
+- Escape closes a find bar when one of its buttons has the focus.
 
 ### Security
 
@@ -1015,7 +1019,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Light and dark themes, narrow layouts, and collapsible, resizable session panels.
 - Hosting at the root or a subpath, with GitHub Pages deployment on version tags.
 
-[Unreleased]: https://github.com/k4yt3x/meka-studio/compare/0.51.1...HEAD
+[Unreleased]: https://github.com/k4yt3x/meka-studio/compare/0.52.0...HEAD
+[0.52.0]: https://github.com/k4yt3x/meka-studio/compare/0.51.1...0.52.0
 [0.51.1]: https://github.com/k4yt3x/meka-studio/compare/0.51.0...0.51.1
 [0.51.0]: https://github.com/k4yt3x/meka-studio/compare/0.50.0...0.51.0
 [0.50.0]: https://github.com/k4yt3x/meka-studio/compare/0.49.1...0.50.0

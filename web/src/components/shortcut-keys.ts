@@ -251,6 +251,15 @@ export function shortcutAllowed(
   return !(yieldsToTyping(action) && context.editing);
 }
 
+/**
+ * Whether `action`'s keys are left to the browser where the page does not act on them, rather than
+ * kept from it as the others are: under a dialog or a menu the browser's own search finds text,
+ * which finding in the conversation does not reach. The desktop app has no browser behind it.
+ */
+export function leftToBrowser(action: Shortcut, context: { overlay: boolean; desktop: boolean }) {
+  return action === 'find' && context.overlay && !context.desktop;
+}
+
 /** Navigation follows the displayed order, never wraps or guesses at unloaded rows. */
 export function adjacentSession(ids: string[], current: string | undefined, direction: -1 | 1) {
   if (!current) return undefined;

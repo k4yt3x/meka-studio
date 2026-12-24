@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent } from 'react';
 import { useDesktopApp } from '../connections/context';
 import {
   appleKeyboard,
+  leftToBrowser,
   matchesShortcut,
   shortcutAllowed,
   yieldsToTyping,
@@ -29,29 +30,30 @@ export function useShortcut(action: Shortcut, run: () => void, enabled = true) {
         ),
       );
     if (editing && yieldsToTyping(action)) return;
-    event.preventDefault();
     const overlay = Boolean(
       document.querySelector(
         '[role="dialog"][data-state="open"], [role="alertdialog"], [role="menu"][data-state="open"], [role="listbox"][data-state="open"]',
       ),
     );
-    if (
-      !shortcutAllowed(action, {
-        enabled,
-        composing: false,
-        repeated: event.repeat,
-        overlay,
-        editing,
-        // Settings holds the shortcuts, which their keys hide again; another section is left alone,
-        // with what may be typed in it.
-        helpOpen: Boolean(
-          document.querySelector(
-            '.settings-dialog[data-state="open"] .settings-section[data-section="shortcuts"]',
-          ),
+    const allowed = shortcutAllowed(action, {
+      enabled,
+      composing: false,
+      repeated: event.repeat,
+      overlay,
+      editing,
+      // Settings holds the shortcuts, which their keys hide again; another section is left alone,
+      // with what may be typed in it.
+      helpOpen: Boolean(
+        document.querySelector(
+          '.settings-dialog[data-state="open"] .settings-section[data-section="shortcuts"]',
         ),
-      })
-    )
-      return;
+      ),
+    });
+    if (!allowed && leftToBrowser(action, { overlay, desktop })) return;
+    // The page keeps its keys from the browser where it does not act on them too, such as while
+    // one is held down.
+    event.preventDefault();
+    if (!allowed) return;
     document.documentElement.dataset.focusInput = 'keyboard';
     run();
   });

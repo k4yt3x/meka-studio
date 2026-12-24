@@ -1,11 +1,16 @@
-import type { KeyboardEvent, RefObject } from 'react';
+import type { KeyboardEvent, MouseEvent, RefObject } from 'react';
 import { ChevronDown, ChevronUp, Regex, X } from 'lucide-react';
 import { Button } from './ui/button';
+
+/** Keeps a press from moving the focus to what is pressed. */
+const keepFocus = (event: MouseEvent) => event.preventDefault();
 
 /**
  * A bar to find text with: what is looked for, where the match shown is among them, and buttons to
  * go to the previous and next match and to stop. In the field, Enter and Shift+Enter go to the next
- * and previous match, the other way round with `enterUp`, and Escape stops.
+ * and previous match, the other way round with `enterUp`; Escape stops from anywhere in the bar. A
+ * button pressed with a pointer leaves the focus where it is, in the field as a rule, to go on
+ * typing and stepping there.
  */
 export function FindBar({
   field,
@@ -40,13 +45,22 @@ export function FindBar({
   /** Whether what is looked for is a regular expression, where it can be one. */
   regex?: boolean;
   onRegex?: (on: boolean) => void;
-  /** Keys pressed anywhere in the bar. */
+  /** Keys pressed anywhere in the bar, but Escape. */
   onKeyDown?: (event: KeyboardEvent) => void;
 }) {
   const up = enterUp ? 'Enter' : 'Shift+Enter';
   const down = enterUp ? 'Shift+Enter' : 'Enter';
   return (
-    <div className={`find-bar ${className}`} role="search" onKeyDown={onKeyDown}>
+    <div
+      className={`find-bar ${className}`}
+      role="search"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          onStop();
+        } else onKeyDown?.(event);
+      }}
+    >
       <input
         ref={field}
         aria-label={label}
@@ -57,9 +71,6 @@ export function FindBar({
           if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
             event.preventDefault();
             onStep(event.shiftKey === enterUp ? 1 : -1);
-          } else if (event.key === 'Escape') {
-            event.preventDefault();
-            onStop();
           }
         }}
         autoCapitalize="off"
@@ -76,6 +87,7 @@ export function FindBar({
           aria-label="Regular expression"
           title="Regular expression"
           aria-pressed={regex}
+          onMouseDown={keepFocus}
           onClick={() => onRegex(!regex)}
         >
           <Regex size={15} />
@@ -87,6 +99,7 @@ export function FindBar({
         aria-label="Previous match"
         title={`Previous match (${up})`}
         disabled={!found}
+        onMouseDown={keepFocus}
         onClick={() => onStep(-1)}
       >
         <ChevronUp size={15} />
@@ -97,6 +110,7 @@ export function FindBar({
         aria-label="Next match"
         title={`Next match (${down})`}
         disabled={!found}
+        onMouseDown={keepFocus}
         onClick={() => onStep(1)}
       >
         <ChevronDown size={15} />

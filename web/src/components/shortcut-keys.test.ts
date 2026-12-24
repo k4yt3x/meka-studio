@@ -3,6 +3,7 @@ import {
   adjacentSession,
   bindingAria,
   bindingKeys,
+  leftToBrowser,
   matchesShortcut,
   shortcutAllowed,
   shortcutBindings,
@@ -230,6 +231,12 @@ describe('shortcut scope', () => {
     );
     for (const action of ['quit', 'reload', 'fullScreen'] as const)
       expect(shortcutAllowed(action, { ...context, overlay: true })).toBe(true);
+  });
+  it('leaves finding to the browser under a dialog or a menu, where there is a browser', () => {
+    expect(leftToBrowser('find', { overlay: true, desktop: false })).toBe(true);
+    expect(leftToBrowser('find', { overlay: false, desktop: false })).toBe(false);
+    expect(leftToBrowser('find', { overlay: true, desktop: true })).toBe(false);
+    expect(leftToBrowser('searchSessions', { overlay: true, desktop: false })).toBe(false);
   });
   it('preserves text navigation while permitting explicit composer actions', () => {
     expect(shortcutAllowed('previousSession', { ...context, editing: true })).toBe(false);

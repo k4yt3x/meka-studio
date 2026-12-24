@@ -2991,7 +2991,7 @@ checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
 
 [[package]]
 name = "meka-studio"
-version = "0.51.1"
+version = "0.52.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -3048,7 +3048,7 @@ dependencies = [
 
 [[package]]
 name = "meka-studio-desktop"
-version = "0.51.1"
+version = "0.52.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",

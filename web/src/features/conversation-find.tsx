@@ -28,8 +28,12 @@ const SETTLE = 150;
 /** What two pieces of text must share to be read as one line. */
 const BLOCK = 'p, li, pre, td, th, h1, h2, h3, h4, h5, h6, blockquote, summary, dt, dd, article';
 
-/** What shows in a message besides its words: a code block's language, an alert's title, diagrams. */
-const AROUND = '.sr-only, .code-toolbar, .alert-heading, .diagram';
+/**
+ * What a message holds besides the words it shows: a code block's language, an alert's title,
+ * diagrams, what is said of a picture it links to, and the copy of a formula that screen readers
+ * read, which is drawn out of sight.
+ */
+const AROUND = '.sr-only, .code-toolbar, .alert-heading, .diagram, .image-link-note, .katex-mathml';
 
 /** The names the matches, and the one gone to, are drawn under; see `styles.css`. */
 const MATCHES = 'conversation-find';

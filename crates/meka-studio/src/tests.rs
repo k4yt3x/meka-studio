@@ -32,6 +32,8 @@ const TOKEN: &str = "meka-test-token";
 const PASSWORD: &str = "correct horse battery";
 /// The session the stand-in Meka has a history for.
 const SPOKEN_SESSION: &str = "0b0e7c1e-5a52-4c3e-9f10-1d6f3f1c2a77";
+/// A sub-agent of it, whose history is the prompt it was given.
+const PROMPTED_SESSION: &str = "5d0a4c8e-2b7f-4e1a-8c39-6f2e9b0d4a13";
 
 /// What the stand-in Meka saw of the last request to `/v1/echo`.
 #[derive(Debug, Default, Clone)]
@@ -146,11 +148,27 @@ async fn stand_in_meka() -> (SocketAddr, Arc<Mutex<Seen>>) {
                 )
             }),
         )
-        // A session of three pages, whose every message is its position; another is no session.
+        .route(
+            &format!("/v1/sessions/{PROMPTED_SESSION}"),
+            get(|| async {
+                Json(serde_json::json!({"id": PROMPTED_SESSION, "parent_id": SPOKEN_SESSION}))
+            }),
+        )
+        // A session of three pages, whose every message is its position, and its sub-agent's of
+        // one prompt; another is no session.
         .route(
             "/v1/sessions/{id}/history",
             get(
                 |Path(id): Path<String>, Query(page): Query<HashMap<String, i64>>| async move {
+                    if id == PROMPTED_SESSION {
+                        return Json(serde_json::json!({"position": 1, "items": [{
+                            "type": "message",
+                            "position": 1,
+                            "role": "user",
+                            "content": [{"type": "text", "text": "run `just check` **now**"}],
+                        }]}))
+                        .into_response();
+                    }
                     if id != SPOKEN_SESSION {
                         return StatusCode::NOT_FOUND.into_response();
                     }
@@ -1523,6 +1541,9 @@ async fn text_is_found_across_a_session_s_pages_of_history() {
     );
     let found = json(find(SPOKEN_SESSION, "q=d%20%5B12%5D%24&regex=true").await).await;
     assert_eq!(found["positions"], serde_json::json!([1, 2]));
+    // A sub-agent's prompt is found by the Markdown it shows as.
+    let found = json(find(PROMPTED_SESSION, "q=run%20just%20check%20now").await).await;
+    assert_eq!(found["positions"], serde_json::json!([1]));
     let refused = find(SPOKEN_SESSION, "q=%28&regex=true").await;
     assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
     let missing = find("0b0e7c1e-5a52-4c3e-9f10-1d6f3f1c2a78", "q=said").await;

@@ -6,7 +6,7 @@
     "license": {
       "name": "AGPL-3.0-or-later"
     },
-    "version": "0.51.1"
+    "version": "0.52.0"
   },
   "paths": {
     "/api/account/devices": {

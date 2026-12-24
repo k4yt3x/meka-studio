@@ -244,7 +244,8 @@ export const Markdown = memo(function Markdown({
           },
           img: ({ src, alt }) => (
             <a href={src} target="_blank" rel="noreferrer noopener">
-              {alt || 'External image'} (open image)
+              {alt}
+              <span className="image-link-note">{alt ? ' ' : 'External image '}(open image)</span>
             </a>
           ),
         }}
