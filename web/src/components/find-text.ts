@@ -1,14 +1,24 @@
 /**
- * Where `query` is in `text`, whatever their letters' case: each match's start and end, in UTF-16
- * code units, at most `limit` of them, none overlapping. An empty query is found nowhere.
+ * What `query` looks for, whatever its letters' case: its text as written or, with `regex`, a
+ * regular expression, whose `^` and `$` are a line's. Undefined for one this browser cannot read.
  */
-export function matchesIn(text: string, query: string, limit: number): [number, number][] {
-  if (!query) return [];
-  const pattern = new RegExp(query.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'), 'giu');
+export function patternOf(query: string, regex: boolean): RegExp | undefined {
+  try {
+    return new RegExp(regex ? query : query.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'), 'gimu');
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Where `pattern`, a global one, is in `text`: each match's start and end, in UTF-16 code units, at
+ * most `limit` of them, none overlapping and none empty.
+ */
+export function matchesIn(text: string, pattern: RegExp, limit: number): [number, number][] {
   const found: [number, number][] = [];
   for (const match of text.matchAll(pattern)) {
-    if (found.length === limit) break;
-    found.push([match.index, match.index + match[0].length]);
+    if (found.length >= limit) break;
+    if (match[0]) found.push([match.index, match.index + match[0].length]);
   }
   return found;
 }

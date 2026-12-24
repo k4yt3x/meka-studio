@@ -241,33 +241,14 @@ pub(crate) async fn forward(
         outgoing = outgoing.body(reqwest::Body::wrap_stream(body.into_data_stream()));
     }
     let response = match outgoing.send().await {
-        Ok(response) => {
-            app.meka.answered();
-            response
-        }
         Err(error) if is_too_large(&error) => {
             return Err(ApiError::too_large(format!(
                 "Meka takes at most {} MiB at once",
                 crate::app::MAX_MEKA_BODY_BYTES / (1024 * 1024)
             )));
         }
-        Err(error) => {
-            let message = if error.is_connect() || error.is_timeout() {
-                app.meka.lost(&error.to_string());
-                format!("Meka Studio could not reach Meka at {}.", app.meka.base())
-            } else {
-                format!("The request to Meka failed: {error}")
-            };
-            return Err(ApiError::meka_unavailable(message));
-        }
+        sent => app.meka.answer(sent)?,
     };
-    // Meka refusing its token is Meka Studio's trouble, not a sign that the browser is signed out.
-    if response.status() == reqwest::StatusCode::UNAUTHORIZED {
-        app.meka.lost("Meka refused Meka Studio's token");
-        return Err(ApiError::meka_unavailable(
-            "Meka refused Meka Studio's token; check meka.token or meka.token_file in Meka Studio's config.",
-        ));
-    }
     let status =
         StatusCode::from_u16(response.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
     let mut out_headers = HeaderMap::new();

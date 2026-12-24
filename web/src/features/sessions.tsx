@@ -44,7 +44,12 @@ import { EditorPane } from './editor-pane';
 import { editorStore, saveFirst, useEditorStore } from '../editor/use-editor';
 import { terminalOf, type Opening } from '../editor/store';
 import { basename, join, parent } from '../files/paths';
-import { focusMessage, WorkspaceProvider, type Workspace } from '../components/workspace';
+import {
+  findInConversation,
+  focusMessage,
+  WorkspaceProvider,
+  type Workspace,
+} from '../components/workspace';
 import {
   sameFields,
   useSessionContext,
@@ -948,6 +953,8 @@ function SessionActions({
   const collisionPadding = useOverlayPadding();
   const [dialog, setDialog] = useState('');
   const dialogIntent = useRef('');
+  // Finding text starts once the menu has closed, to keep the focus it takes.
+  const finding = useRef(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const [workingDirectory, setWorkingDirectory] = useState('');
   const [turns, setTurns] = useState(1);
@@ -1059,7 +1066,9 @@ function SessionActions({
             sideOffset={6}
             collisionPadding={collisionPadding}
             onCloseAutoFocus={(event) => {
-              if (dialogIntent.current) event.preventDefault();
+              if (dialogIntent.current || finding.current) event.preventDefault();
+              if (finding.current) findInConversation();
+              finding.current = false;
             }}
           >
             <SessionMetadataItems
@@ -1069,6 +1078,16 @@ function SessionActions({
               onRename={() => openAction('rename')}
               onPin={() => void togglePin()}
             />
+            <DropdownMenu.Item
+              className="menu-item"
+              aria-keyshortcuts={shortcutAttribute('find')}
+              title={`Find (${shortcutHint('find')})`}
+              onSelect={() => {
+                finding.current = true;
+              }}
+            >
+              Find
+            </DropdownMenu.Item>
             <DropdownMenu.Item
               className="menu-item"
               disabled={!canWrite || running}

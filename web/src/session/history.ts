@@ -20,7 +20,10 @@ export interface ConversationMessage {
   reply?: Schema['ReplyView'];
 }
 
-/** The history as this tab holds it: a stretch of it, from the end back as far as it was read. */
+/**
+ * The history as this tab holds it: a stretch of it, from the end back as far as it was read, or
+ * one around a place before that, up to `position`.
+ */
 export interface SavedHistory {
   messages: ConversationMessage[];
   /** The conversation's position as last read; anything after it is news. */
@@ -193,6 +196,24 @@ export function extendHistory(
   const reached = Math.max(saved.position, reach(items, position));
   if (!copied && reached === saved.position) return saved;
   return { ...saved, messages, taken, position: reached };
+}
+
+/**
+ * The history held, `saved`, grown back over `past`, a stretch read before it that has reached it:
+ * what both hold is taken from `saved`, and what its edits took out is left out.
+ */
+export function joinHistory(past: SavedHistory, saved: SavedHistory): SavedHistory {
+  const first = saved.messages[0]?.position ?? Infinity;
+  const older = past.messages.filter(
+    ({ position }) => position! < first && !within(position, saved.taken),
+  );
+  return {
+    ...saved,
+    messages: [...older, ...saved.messages],
+    earlier: past.earlier,
+    before: past.before,
+    taken: [...past.taken, ...saved.taken],
+  };
 }
 
 /**

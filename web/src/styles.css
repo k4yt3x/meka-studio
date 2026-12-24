@@ -2358,6 +2358,10 @@ pre.bounded {
   min-height: 26px;
   padding: 5px;
 }
+.find-bar .button-icon[aria-pressed='true'] {
+  background: var(--surface);
+  color: var(--text);
+}
 /* In an editor tab, above what it finds text in: a PDF or a terminal. */
 .editor-find {
   flex-shrink: 0;
@@ -3911,7 +3915,10 @@ progress:where(:not([data-surface^='monaco'] *))::-moz-progress-bar {
   box-shadow: var(--shadow);
 }
 .conversation-find .find-bar-count {
+  /* Wide enough that the field keeps its width as one types. */
+  min-width: 6.5em;
   padding: 0 6px;
+  text-align: right;
 }
 .conversation-history ::highlight(conversation-find) {
   background-color: #fde68a;

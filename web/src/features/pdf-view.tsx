@@ -70,28 +70,29 @@ export function PdfView({
       const place = made?.place();
       if (place) store.keepView(path, place);
     };
-    import('../files/pdf')
-      .then(({ openPdf }) =>
-        openPdf({
-          container: element,
-          url: rawUrl(path),
-          place: pdfPlace(store.keptView(path)),
-          onState: setState,
-          onMatches: setMatches,
-          onPassword: (wrong) =>
-            new Promise((answer) =>
-              setAsking({
-                wrong,
-                answer: (given) => {
-                  setAsking(undefined);
-                  setPassword('');
-                  answer(given);
-                },
-              }),
-            ),
-          onError: setError,
-        }),
-      )
+    async function open(element: HTMLDivElement) {
+      const { openPdf } = await import('../files/pdf');
+      return openPdf({
+        container: element,
+        url: rawUrl(path),
+        place: pdfPlace(store.keptView(path)),
+        onState: setState,
+        onMatches: setMatches,
+        onPassword: (wrong) =>
+          new Promise((answer) =>
+            setAsking({
+              wrong,
+              answer: (given) => {
+                setAsking(undefined);
+                setPassword('');
+                answer(given);
+              },
+            }),
+          ),
+        onError: setError,
+      });
+    }
+    open(element)
       .then((opened) => {
         if (stopped) opened.destroy();
         else {
@@ -279,8 +280,8 @@ export function PdfView({
             count={
               matches?.total
                 ? `${matches.current} of ${matches.total}`
-                : query && matches && !matches.searching
-                  ? 'No matches'
+                : query && matches?.searching
+                  ? 'Searching…'
                   : ''
             }
             found={Boolean(matches?.total)}

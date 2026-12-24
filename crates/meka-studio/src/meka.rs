@@ -13,7 +13,10 @@ use tokio::sync::Notify;
 use url::Url;
 use utoipa::ToSchema;
 
-use crate::config::{Config, MekaToken};
+use crate::{
+    config::{Config, MekaToken},
+    error::{ApiError, ApiResult},
+};
 
 /// The Meka versions this release supports, shared with the interface.
 const VERSIONS: &str = include_str!("../../../web/src/api/meka-versions.json");
@@ -192,6 +195,32 @@ impl Meka {
         if lost {
             self.recheck.notify_one();
         }
+    }
+
+    /// The answer to a request as it was `sent`, noting whether Meka answers; a problem to answer
+    /// the browser with where it did not, or refused the token.
+    pub(crate) fn answer(
+        &self,
+        sent: reqwest::Result<reqwest::Response>,
+    ) -> ApiResult<reqwest::Response> {
+        let response = sent.map_err(|error| {
+            ApiError::meka_unavailable(if error.is_connect() || error.is_timeout() {
+                self.lost(&error.to_string());
+                format!("Meka Studio could not reach Meka at {}.", self.url)
+            } else {
+                format!("The request to Meka failed: {error}")
+            })
+        })?;
+        self.answered();
+        // Meka refusing its token is Meka Studio's trouble, not a sign that the browser is signed
+        // out.
+        if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+            self.lost("Meka refused Meka Studio's token");
+            return Err(ApiError::meka_unavailable(
+                "Meka refused Meka Studio's token; check meka.token or meka.token_file in Meka Studio's config.",
+            ));
+        }
+        Ok(response)
     }
 
     /// Checks Meka once: whether it answers, and with which version.

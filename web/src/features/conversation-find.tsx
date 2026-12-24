@@ -1,28 +1,47 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from 'react';
+import { ApiError } from '../api/client';
+import type { Gateway } from '../api/gateway';
 import { FindBar } from '../components/find-bar';
-import { matchesIn, pieceAt } from '../components/find-text';
+import { matchesIn, patternOf, pieceAt } from '../components/find-text';
+import { appleKeyboard, matchesShortcut } from '../components/shortcut-keys';
 import { useShortcut } from '../components/use-shortcut';
+import { takeFind } from '../components/workspace';
+import { useConnection, useDesktopApp, useGateway } from '../connections/context';
 
-/** The most matches marked, past which the count says there are more. */
-const MAX_MATCHES = 1000;
+/** The most matches marked in what shows. */
+const MAX_MARKS = 1000;
 
-/** How long the conversation is let settle, as a reply streams in, before it is looked in again. */
+/** How long typing is let settle before the session is looked through. */
+const TYPING = 200;
+
+/** How long the conversation is let settle, as it draws, before it is marked again. */
 const SETTLE = 150;
 
-/** What two pieces of text must share to be read as one, so a match does not span paragraphs. */
+/** What two pieces of text must share to be read as one line. */
 const BLOCK = 'p, li, pre, td, th, h1, h2, h3, h4, h5, h6, blockquote, summary, dt, dd, article';
 
-/** The names the matches, and the one shown, are drawn under; see `styles.css`. */
+/** What shows in a message besides its words: a code block's language, an alert's title, diagrams. */
+const AROUND = '.sr-only, .code-toolbar, .alert-heading, .diagram';
+
+/** The names the matches, and the one gone to, are drawn under; see `styles.css`. */
 const MATCHES = 'conversation-find';
 const CURRENT = 'conversation-find-current';
 
-/** The text of what shows under `root`, in pieces, each with where it starts in the whole. */
+/** The text of what shows under `root`, a line for each block, in pieces, with where each starts. */
 function shownText(root: HTMLElement) {
   const visible = new Map<Element, boolean>();
   const shown = (element: Element) => {
     let answer = visible.get(element);
     if (answer === undefined) {
-      answer = !element.closest('.sr-only') && (element.checkVisibility?.() ?? true);
+      answer = !element.closest(AROUND) && (element.checkVisibility?.() ?? true);
       visible.set(element, answer);
     }
     return answer;
@@ -30,10 +49,14 @@ function shownText(root: HTMLElement) {
   const pieces: Text[] = [];
   const starts: number[] = [];
   let text = '';
+  let block: Element | null | undefined;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const piece = node as Text;
     if (!piece.data || !piece.parentElement || !shown(piece.parentElement)) continue;
+    const within = piece.parentElement.closest(BLOCK);
+    if (pieces.length && within !== block) text += '\n';
+    block = within;
     pieces.push(piece);
     starts.push(text.length);
     text += piece.data;
@@ -41,61 +64,115 @@ function shownText(root: HTMLElement) {
   return { text, pieces, starts };
 }
 
-/** Where `query` shows under `root`, as ranges, within one paragraph each, in reading order. */
-function find(root: HTMLElement, query: string): Range[] {
+/** Where `pattern` shows under `root`, as ranges, in reading order, at most `limit` of them. */
+function rangesIn(root: HTMLElement, pattern: RegExp, limit: number): Range[] {
   const { text, pieces, starts } = shownText(root);
-  return matchesIn(text, query, MAX_MATCHES + 1).flatMap(([start, end]) => {
+  return matchesIn(text, pattern, limit).map(([start, end]) => {
     const first = pieceAt(starts, start);
     const last = pieceAt(starts, end - 1);
-    const from = pieces[first]!;
-    const to = pieces[last]!;
-    if (from !== to && from.parentElement?.closest(BLOCK) !== to.parentElement?.closest(BLOCK))
-      return [];
     const range = document.createRange();
-    range.setStart(from, start - starts[first]!);
-    range.setEnd(to, end - starts[last]!);
-    return [range];
+    range.setStart(pieces[first]!, start - starts[first]!);
+    // The end of a line is no part of the piece before it.
+    range.setEnd(pieces[last]!, Math.min(end - starts[last]!, pieces[last]!.length));
+    return range;
   });
 }
 
-/** Scrolls `scroller` to show `range`, in the middle of what the message box leaves in sight. */
-function reveal(scroller: HTMLElement, range: Range) {
-  const box = range.getBoundingClientRect();
-  const view = scroller.getBoundingClientRect();
-  const covered = parseFloat(getComputedStyle(scroller).getPropertyValue('--composer-height')) || 0;
-  const bottom = view.bottom - covered;
-  if (box.top >= view.top && box.bottom <= bottom) return;
-  scroller.scrollTop += box.top - (view.top + (bottom - view.top - box.height) / 2);
+/** The words shown of saved messages, or of the one at `position`: see `data-said`. */
+function saidIn(root: HTMLElement | null, position?: number) {
+  const which = position === undefined ? '[data-said]' : `[data-said="${position}"]`;
+  return [...(root?.querySelectorAll<HTMLElement>(which) ?? [])];
 }
 
-/** The page's registry of highlights, where the webview has one. */
+/** The part of `scroller` in sight, between the bar over it and the message box. */
+function sight(scroller: HTMLElement) {
+  const view = scroller.getBoundingClientRect();
+  const style = getComputedStyle(scroller);
+  const pixels = (name: string) => parseFloat(style.getPropertyValue(name)) || 0;
+  return {
+    top: view.top + pixels('--prompt-bar-height'),
+    bottom: view.bottom - pixels('--composer-height'),
+  };
+}
+
+/** Scrolls `scroller` to show `target` in the middle of what is in sight, if it is not in sight. */
+function reveal(scroller: HTMLElement, target: Range | HTMLElement) {
+  const box = target.getBoundingClientRect();
+  const { top, bottom } = sight(scroller);
+  if (box.top >= top && box.bottom <= bottom) return;
+  scroller.scrollTop += box.top - top - Math.max(0, (bottom - top - box.height) / 2);
+}
+
+/**
+ * Which of `found`, the position of each match's message, a reader finds first: the last match in
+ * sight, or above it.
+ */
+function nearest(
+  found: readonly number[],
+  pattern: RegExp | undefined,
+  scroller: HTMLElement,
+  content: HTMLElement | null,
+) {
+  const { bottom } = sight(scroller);
+  const above = (place: Range | HTMLElement) => place.getBoundingClientRect().top < bottom;
+  const last = saidIn(content).reverse().find(above);
+  const position = Number(last?.dataset.said ?? Infinity);
+  const from = found.findIndex((each) => each >= position);
+  if (from < 0) return found.length - 1;
+  const seen = pattern
+    ? saidIn(content, position).flatMap((place) => rangesIn(place, pattern, MAX_MARKS))
+    : [];
+  return Math.max(0, from + seen.filter(above).length - 1);
+}
+
+/** The page's registry of highlights, where the browser has one. */
 function highlights(): HighlightRegistry | undefined {
   return typeof CSS !== 'undefined' && 'highlights' in CSS ? CSS.highlights : undefined;
 }
 
 /**
- * Finding text in the conversation with Ctrl+F (⌘F), in the desktop app, whose webview has no
- * find of its own: in what shows of the messages loaded, the matches marked, Enter and Shift+Enter
- * going to the next and previous, which scroll into sight.
+ * Finding text in the whole session, as written or by a regular expression, with Ctrl+F (⌘F): Meka
+ * Studio says where in the history each match is, in what people and the agent wrote. The one
+ * nearest the reader shows first, and Enter and Shift+Enter go to the next and previous, wherever
+ * it is. The matches in what shows are marked. Ctrl+F in the bar is the browser's own.
  */
 export function ConversationFind({
+  sessionId,
   scroller,
   content,
+  history,
+  onLeave,
+  onArrive,
 }: {
+  sessionId: string;
   scroller: RefObject<HTMLElement | null>;
   content: RefObject<HTMLElement | null>;
+  /** The saved messages shown, whose words are marked. */
+  history: unknown;
+  /** Before another part of the history shows, for a message not in this one. */
+  onLeave: () => void;
+  /** Once a match is in sight: the message it is in, by its position, and the block of it. */
+  onArrive: (position: number, block: Element) => void;
 }) {
+  const { controller } = useConnection();
+  const desktop = useDesktopApp();
   /** What is looked for, while finding. */
   const [query, setQuery] = useState<string>();
-  const [ranges, setRanges] = useState<Range[]>([]);
-  const [current, setCurrent] = useState(0);
+  const [regex, setRegex] = useState(false);
   /** Goes up each time finding is asked for, to select what was typed again. */
   const [asked, setAsked] = useState(0);
+  /** What the session is looked through for, once typing settled. */
+  const [sought, setSought] = useState({ text: '', regex: false });
+  /** The match gone to: its message, by its position, and which of the message's it is. */
+  const [at, setAt] = useState<{ position: number; nth: number }>();
   const field = useRef<HTMLInputElement>(null);
   const returnTo = useRef<Element | null>(null);
+  /** The match to scroll to once its message shows. */
+  const wanted = useRef<typeof at>(undefined);
   const finding = query !== undefined;
+  const text = query ?? '';
 
-  useShortcut('find', () => {
+  function start() {
     if (!finding) returnTo.current = document.activeElement;
     // What is selected in the conversation is what is looked for, as browsers do.
     const selected = window.getSelection();
@@ -108,87 +185,168 @@ export function ConversationFind({
       content.current?.contains(selected.anchorNode)
     )
       setQuery(words);
-    else setQuery((text) => text ?? '');
+    else setQuery((query) => query ?? '');
     setAsked((count) => count + 1);
-  });
+  }
+  useShortcut('find', start);
+  const startAsked = useEffectEvent(start);
+  useEffect(() => takeFind(() => startAsked()), []);
   useEffect(() => {
     if (finding) field.current?.select();
   }, [finding, asked]);
 
-  // A new query starts from its first match.
-  const [lookedFor, setLookedFor] = useState(query);
-  if (lookedFor !== query) {
-    setLookedFor(query);
-    setCurrent(0);
+  useEffect(() => {
+    const timer = setTimeout(() => setSought({ text, regex }), text ? TYPING : 0);
+    return () => clearTimeout(timer);
+  }, [text, regex]);
+  const settled = sought.text === text && sought.regex === regex;
+  const { data, error } = useGateway<Gateway['Found']>(
+    `/api/sessions/${sessionId}/find`,
+    { q: sought.text, regex: sought.regex },
+    Boolean(sought.text),
+  );
+  const found = settled && text ? data?.positions : undefined;
+  const pattern = useMemo(
+    () => (finding && sought.text ? patternOf(sought.text, sought.regex) : undefined),
+    [finding, sought],
+  );
+
+  /** Where `match` shows; its message's last where the page reads fewer in it than were found. */
+  function rangeOf(match: NonNullable<typeof at>) {
+    if (!pattern) return undefined;
+    const ranges = saidIn(content.current, match.position).flatMap((place) =>
+      rangesIn(place, pattern, match.nth + 1),
+    );
+    return ranges[match.nth] ?? ranges.at(-1);
   }
-  // Looked in again as what is typed changes, scrolling to the first match, and as the
-  // conversation does, once it settles, staying where it is.
+  /** Scrolls to the match wanted, if its message shows. */
+  function arrive() {
+    const node = scroller.current;
+    const match = wanted.current;
+    const [place] = match ? saidIn(content.current, match.position) : [];
+    if (!node || !match || !place) return false;
+    wanted.current = undefined;
+    const range = rangeOf(match);
+    reveal(node, range ?? place);
+    onArrive(match.position, range?.startContainer.parentElement?.closest(BLOCK) ?? place);
+    return true;
+  }
+  function goTo(index: number) {
+    const position = found?.[index];
+    if (!found || position === undefined) return;
+    const match = { position, nth: index - found.indexOf(position) };
+    setAt(match);
+    wanted.current = match;
+    if (arrive()) return;
+    onLeave();
+    void controller?.showAt(sessionId, position);
+  }
+  // What is found is gone to once: what is found again, as the session goes on, moves nothing.
+  const wentFor = useRef<object>(undefined);
+  const goToNearest = useEffectEvent(() => {
+    if (!found || !scroller.current || wentFor.current === sought) return;
+    wentFor.current = sought;
+    goTo(nearest(found, pattern, scroller.current, content.current));
+  });
+  useEffect(() => goToNearest(), [found]);
+
+  const arriveOnceShown = useEffectEvent(arrive);
+  useLayoutEffect(() => void arriveOnceShown(), [history]);
+
+  /** Marks the matches in what shows, and over them the one gone to. */
+  const mark = useEffectEvent(() => {
+    const registry = highlights();
+    if (!registry || !pattern) return;
+    const ranges: Range[] = [];
+    for (const place of saidIn(content.current))
+      ranges.push(...rangesIn(place, pattern, MAX_MARKS - ranges.length));
+    registry.set(MATCHES, new Highlight(...ranges));
+    const range = at && rangeOf(at);
+    const current = range ? new Highlight(range) : new Highlight();
+    current.priority = 1;
+    registry.set(CURRENT, current);
+  });
+  useLayoutEffect(() => {
+    if (!pattern) return;
+    mark();
+    return () => {
+      highlights()?.delete(MATCHES);
+      highlights()?.delete(CURRENT);
+    };
+  }, [history, pattern, at]);
+  // Marked again as the conversation draws, such as code that takes its colors late.
   useEffect(() => {
     const root = content.current;
-    if (!root || !query) return;
-    const look = () => {
-      const found = find(root, query);
-      setRanges(found);
-      setCurrent((index) => Math.min(index, Math.max(0, found.length - 1)));
-      return found;
-    };
-    const first = look()[0];
-    if (first && scroller.current) reveal(scroller.current, first);
+    if (!root || !pattern) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const observer = new MutationObserver(() => {
       clearTimeout(timer);
-      timer = setTimeout(look, SETTLE);
+      timer = setTimeout(() => mark(), SETTLE);
     });
     observer.observe(root, { childList: true, subtree: true, characterData: true });
     return () => {
       observer.disconnect();
       clearTimeout(timer);
     };
-  }, [content, scroller, query]);
+  }, [content, pattern]);
 
-  const shown = useMemo(() => (query ? ranges.slice(0, MAX_MATCHES) : []), [query, ranges]);
-  const at = shown[current];
-  useEffect(() => {
-    const registry = highlights();
-    if (!registry || !shown.length) return;
-    registry.set(MATCHES, new Highlight(...shown));
-    if (at) registry.set(CURRENT, new Highlight(at));
-    return () => {
-      registry.delete(MATCHES);
-      registry.delete(CURRENT);
-    };
-  }, [shown, at]);
-
-  function go(step: -1 | 1) {
-    const total = shown.length;
-    if (!total) return;
-    const next = (current + step + total) % total;
-    setCurrent(next);
-    const element = scroller.current;
-    const range = shown[next];
-    if (element && range) reveal(element, range);
+  const index = at && found ? Math.max(0, found.indexOf(at.position) + at.nth) : 0;
+  function step(by: -1 | 1) {
+    // Enter as one types looks at once.
+    if (!settled) return setSought({ text, regex });
+    if (!found?.length) return;
+    goTo((index + by + found.length) % found.length);
   }
   function stop() {
     setQuery(undefined);
+    setAt(undefined);
+    wanted.current = undefined;
+    wentFor.current = undefined;
     const back = returnTo.current;
     returnTo.current = null;
     if (back instanceof HTMLElement && back.isConnected) back.focus({ preventScroll: true });
     else scroller.current?.focus({ preventScroll: true });
   }
 
-  if (query === undefined) return null;
-  const total = ranges.length > MAX_MATCHES ? `${MAX_MATCHES}+` : String(shown.length);
+  if (!finding) return null;
+  const count = !text
+    ? ''
+    : settled && error
+      ? error instanceof ApiError && error.status === 400
+        ? 'Invalid pattern'
+        : 'Search failed'
+      : !found
+        ? 'Searching…'
+        : found.length
+          ? `${index + 1} of ${found.length}${data?.more ? '+' : ''}`
+          : '';
   return (
     <FindBar
       field={field}
       className="conversation-find"
       label="Find in the conversation"
       query={query}
-      count={!query ? '' : shown.length ? `${current + 1} of ${total}` : 'No matches'}
-      found={shown.length > 0}
+      count={count}
+      found={Boolean(found?.length)}
       onQuery={setQuery}
-      onStep={go}
+      onStep={step}
       onStop={stop}
+      regex={regex}
+      onRegex={setRegex}
+      onKeyDown={(event) => {
+        // Held down, the keys that opened the bar are not asking again. The desktop app has no
+        // search of its own to leave them to.
+        if (
+          desktop ||
+          event.repeat ||
+          !matchesShortcut('find', event.nativeEvent, { apple: appleKeyboard(), desktop })
+        )
+          return;
+        // Kept from the page's own shortcut, which would take them from the browser. The bar goes,
+        // or what is typed in it would be found too.
+        event.stopPropagation();
+        stop();
+      }}
     />
   );
 }

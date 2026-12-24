@@ -1,5 +1,5 @@
-import type { RefObject } from 'react';
-import { ChevronDown, ChevronUp, X } from 'lucide-react';
+import type { KeyboardEvent, RefObject } from 'react';
+import { ChevronDown, ChevronUp, Regex, X } from 'lucide-react';
 import { Button } from './ui/button';
 
 /**
@@ -18,6 +18,9 @@ export function FindBar({
   onStep,
   onStop,
   enterUp = false,
+  regex,
+  onRegex,
+  onKeyDown,
 }: {
   field: RefObject<HTMLInputElement | null>;
   /** Where the bar sits. */
@@ -25,7 +28,7 @@ export function FindBar({
   /** What the field finds text in, as its accessible name. */
   label: string;
   query: string;
-  /** Where the match shown is among them, or that there are none; empty while nothing is known. */
+  /** Where the match shown is among them, or how looking for them stands; empty with none. */
   count: string;
   /** Whether there are matches to go to. */
   found: boolean;
@@ -34,11 +37,16 @@ export function FindBar({
   onStop: () => void;
   /** Whether Enter goes to the previous match, above, as terminals have it. */
   enterUp?: boolean;
+  /** Whether what is looked for is a regular expression, where it can be one. */
+  regex?: boolean;
+  onRegex?: (on: boolean) => void;
+  /** Keys pressed anywhere in the bar. */
+  onKeyDown?: (event: KeyboardEvent) => void;
 }) {
   const up = enterUp ? 'Enter' : 'Shift+Enter';
   const down = enterUp ? 'Shift+Enter' : 'Enter';
   return (
-    <div className={`find-bar ${className}`} role="search">
+    <div className={`find-bar ${className}`} role="search" onKeyDown={onKeyDown}>
       <input
         ref={field}
         aria-label={label}
@@ -59,8 +67,20 @@ export function FindBar({
         spellCheck={false}
       />
       <span className="find-bar-count" role="status">
-        {count}
+        {count || 'No results'}
       </span>
+      {onRegex && (
+        <Button
+          size="icon"
+          variant="ghost"
+          aria-label="Regular expression"
+          title="Regular expression"
+          aria-pressed={regex}
+          onClick={() => onRegex(!regex)}
+        >
+          <Regex size={15} />
+        </Button>
+      )}
       <Button
         size="icon"
         variant="ghost"

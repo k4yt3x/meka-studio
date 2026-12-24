@@ -18,8 +18,11 @@ export function useHighlight(
   useEffect(() => {
     if (!language || highlight) return;
     let active = true;
-    void import('./highlighter')
-      .then((module) => module.load(language))
+    async function load(language: string) {
+      const { load } = await import('./highlighter');
+      return load(language);
+    }
+    load(language)
       .then((loaded) => {
         if (!loaded) return;
         highlighters.set(language, loaded);

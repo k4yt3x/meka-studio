@@ -34,6 +34,19 @@ export default defineConfig([
     languageOptions: {
       globals: { ...globals.browser, ...globals.node },
     },
+    rules: {
+      // Vite takes whatever fails in it for a missing part of the build, and the page reloads for
+      // one of those (see `main.tsx`). Naming what the module exports, as `lazy` needs, cannot fail.
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            "CallExpression[callee.object.type='ImportExpression'][callee.property.name='then']:not([arguments.0.body.type='ObjectExpression'])",
+          message:
+            'Await the import, then use the module, so its errors are not taken for a load that failed.',
+        },
+      ],
+    },
   },
   {
     files: ['public/notifications.js'],

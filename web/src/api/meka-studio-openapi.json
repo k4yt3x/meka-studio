@@ -2263,6 +2263,80 @@
         }
       }
     },
+    "/api/sessions/{id}/find": {
+      "get": {
+        "tags": ["sessions"],
+        "summary": "Where the session `id` says `q`: in what people and the agent wrote, as the page shows it, not\nin tool calls, their results or thinking.",
+        "operationId": "find",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "The text, found whatever its letters' case.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "regex",
+            "in": "query",
+            "description": "Whether it is a regular expression, whose `^` and `$` are a line's.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Found"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`q` is no regular expression, or is too long",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/shell": {
       "get": {
         "tags": ["terminal"],
@@ -2963,6 +3037,25 @@
           }
         ],
         "description": "What a page asks its stream to follow."
+      },
+      "Found": {
+        "type": "object",
+        "description": "The matches found.",
+        "required": ["positions", "more"],
+        "properties": {
+          "more": {
+            "type": "boolean",
+            "description": "Whether older ones were not looked for, as the most were found."
+          },
+          "positions": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The position in the session's history of each one's message, oldest first: a message that\nmatches twice is there twice."
+          }
+        }
       },
       "GitStatus": {
         "type": "object",

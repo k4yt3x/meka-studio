@@ -22,9 +22,12 @@ export function Diagram({ source }: { source: string }) {
   useEffect(() => {
     const abort = new AbortController();
     let url = '';
+    async function render() {
+      const { renderDiagram } = await import('./mermaid-renderer');
+      return renderDiagram(source, dark, abort.signal);
+    }
     const timer = setTimeout(() => {
-      void import('./mermaid-renderer')
-        .then((module) => module.renderDiagram(source, dark, abort.signal))
+      render()
         .then((image) => {
           if (abort.signal.aborted) return;
           url = URL.createObjectURL(image.blob);

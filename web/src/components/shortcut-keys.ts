@@ -12,7 +12,7 @@ export const shortcuts = {
   nextSession: { label: 'Next session', keys: [{ key: 'ArrowDown', alt: true }] },
   stopTurn: { label: 'Stop turn', keys: [{ key: 'x', mod: true, shift: true }] },
   searchSessions: { label: 'Search sessions', keys: [{ key: 'k', mod: true }] },
-  find: { label: 'Find in the conversation', keys: [{ key: 'f', mod: true, desktop: true }] },
+  find: { label: 'Find in the conversation', keys: [{ key: 'f', mod: true }] },
   // Control on macOS too, as in editors; the key's place counts where `` ` `` is a dead key.
   toggleTerminal: {
     label: 'Toggle terminal',

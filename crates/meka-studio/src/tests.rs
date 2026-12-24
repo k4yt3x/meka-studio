@@ -1,6 +1,7 @@
 //! In-process tests of the API, against a stand-in Meka on a local port.
 
 use std::{
+    collections::HashMap,
     io::Read,
     net::SocketAddr,
     sync::{Arc, Mutex},
@@ -10,7 +11,7 @@ use std::{
 use axum::{
     Json, Router,
     body::Body,
-    extract::State,
+    extract::{Path, Query, State},
     http::{HeaderMap, Request, StatusCode, header},
     response::{IntoResponse, Response},
     routing::{any, get},
@@ -29,6 +30,8 @@ use crate::{
 const ORIGIN: &str = "http://localhost:4180";
 const TOKEN: &str = "meka-test-token";
 const PASSWORD: &str = "correct horse battery";
+/// The session the stand-in Meka has a history for.
+const SPOKEN_SESSION: &str = "0b0e7c1e-5a52-4c3e-9f10-1d6f3f1c2a77";
 
 /// What the stand-in Meka saw of the last request to `/v1/echo`.
 #[derive(Debug, Default, Clone)]
@@ -142,6 +145,33 @@ async fn stand_in_meka() -> (SocketAddr, Arc<Mutex<Seen>>) {
                     })),
                 )
             }),
+        )
+        // A session of three pages, whose every message is its position; another is no session.
+        .route(
+            "/v1/sessions/{id}/history",
+            get(
+                |Path(id): Path<String>, Query(page): Query<HashMap<String, i64>>| async move {
+                    if id != SPOKEN_SESSION {
+                        return StatusCode::NOT_FOUND.into_response();
+                    }
+                    let before = page.get("before").copied().unwrap_or(31);
+                    let items: Vec<_> = (before - 10..before)
+                        .map(|position| {
+                            serde_json::json!({
+                                "type": "message",
+                                "position": position,
+                                "role": "user",
+                                "content": [{"type": "text", "text": format!("said {position}")}],
+                            })
+                        })
+                        .collect();
+                    let mut answer = serde_json::json!({"items": items, "position": 30});
+                    if before > 11 {
+                        answer["next_before"] = (before - 10).into();
+                    }
+                    Json(answer).into_response()
+                },
+            ),
         )
         // Anything else answers with the path and query it came to, as written.
         .fallback(|uri: axum::http::Uri, body: Body| async move {
@@ -1470,6 +1500,44 @@ async fn meka_refusing_its_token_does_not_sign_the_browser_out() {
         json(response).await["type"],
         "urn:meka-studio:meka-unavailable"
     );
+}
+
+#[tokio::test]
+async fn text_is_found_across_a_session_s_pages_of_history() {
+    let (_app, router, _, _dir) = meka_studio().await;
+    let cookie = sign_in(&router).await;
+    let find = async |session: &str, query: &str| {
+        send(
+            &router,
+            request("GET", &format!("/api/sessions/{session}/find?{query}"))
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+    };
+    let found = json(find(SPOKEN_SESSION, "q=SAID%202").await).await;
+    assert_eq!(
+        found,
+        serde_json::json!({"positions": [2, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29], "more": false})
+    );
+    let found = json(find(SPOKEN_SESSION, "q=d%20%5B12%5D%24&regex=true").await).await;
+    assert_eq!(found["positions"], serde_json::json!([1, 2]));
+    let refused = find(SPOKEN_SESSION, "q=%28&regex=true").await;
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    let missing = find("0b0e7c1e-5a52-4c3e-9f10-1d6f3f1c2a78", "q=said").await;
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+    let stranger = send(
+        &router,
+        request(
+            "GET",
+            &format!("/api/sessions/{SPOKEN_SESSION}/find?q=said"),
+        )
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(stranger.status(), StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]

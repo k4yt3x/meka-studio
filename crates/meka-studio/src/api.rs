@@ -1,13 +1,14 @@
 //! Meka Studio's own API, under `/api/`: signing in, the account and its devices, synced
-//! preferences, how Meka stands, Files and git, terminals, push notifications, and the desktop
-//! app's settings. Its OpenAPI document is what `meka-studio openapi` prints, from which the
-//! interface's types are generated.
+//! preferences, how Meka stands, finding text in a session, Files and git, terminals, push
+//! notifications, and the desktop app's settings. Its OpenAPI document is what `meka-studio
+//! openapi` prints, from which the interface's types are generated.
 
 pub(crate) mod account;
 pub(crate) mod auth;
 pub(crate) mod desktop;
 pub(crate) mod feeds;
 pub(crate) mod files;
+pub(crate) mod find;
 pub(crate) mod git;
 pub(crate) mod push;
 pub(crate) mod status;
@@ -81,6 +82,7 @@ pub(crate) fn signed_in() -> OpenApiRouter<App> {
         .routes(routes!(status::status))
         .routes(routes!(files::roots))
         .routes(routes!(files::list))
+        .routes(routes!(find::find))
         .routes(routes!(feeds::open))
         .routes(routes!(feeds::follow, feeds::unfollow))
         .routes(routes!(files::raw))

@@ -109,32 +109,47 @@ import {
   remainingComposerOptions,
 } from '../session/composer-options';
 /** Where a reader left a conversation: at its latest, or `into` pixels below the top of a saved
- * message, so what loads late above it, such as a diagram, does not move them. */
-type Position = { following: boolean; top: number; anchor?: { message: string; into: number } };
+ * message or the words of one, which the selector `mark` finds, so what loads late above it, such
+ * as a diagram, does not move them; or below the top of `near`, while it is drawn, which what loads
+ * late in its own message does not move either. */
+type Position = {
+  following: boolean;
+  top: number;
+  anchor?: { mark: string; into: number };
+  near?: { element: Element; into: number };
+};
+/** How far below the top of `element` the view begins. */
+function below(node: HTMLElement, element: Element) {
+  return node.getBoundingClientRect().top - element.getBoundingClientRect().top;
+}
 const positions = new Map<string, Position>();
 function readPosition(node: HTMLElement, following: boolean): Position {
-  const top = node.scrollTop;
-  if (following) return { following, top };
-  // The last saved message that begins at or above the top of the view.
-  const origin = node.getBoundingClientRect().top - top;
-  const messages = node.querySelectorAll<HTMLElement>('[data-message]');
-  let found: HTMLElement | undefined;
-  for (let low = 0, high = messages.length - 1; low <= high;) {
+  if (following) return { following, top: node.scrollTop };
+  // The last that begins at or above the top of the view, or the first: a place held to none would
+  // stay where it is as the page before comes in above it.
+  const top = node.getBoundingClientRect().top;
+  const marks = node.querySelectorAll<HTMLElement>('[data-message], [data-said]');
+  let found = marks[0];
+  for (let low = 0, high = marks.length - 1; low <= high;) {
     const middle = (low + high) >> 1;
-    if (messages[middle]!.getBoundingClientRect().top - origin <= top) {
-      found = messages[middle];
+    if (marks[middle]!.getBoundingClientRect().top <= top) {
+      found = marks[middle];
       low = middle + 1;
     } else high = middle - 1;
   }
-  const message = found?.dataset.message;
-  if (!found || !message) return { following, top };
+  const { said, message } = found?.dataset ?? {};
+  return positionAt(node, said ? `[data-said="${said}"]` : `[data-message="${message}"]`);
+}
+/** Where a reader now is, by the element the selector `mark` finds. */
+function positionAt(node: HTMLElement, mark: string): Position {
+  const found = node.querySelector(mark);
   return {
-    following,
-    top,
-    anchor: { message, into: top - found.getBoundingClientRect().top + origin },
+    following: false,
+    top: node.scrollTop,
+    ...(found && { anchor: { mark, into: below(node, found) } }),
   };
 }
-/** How far above the view the start of the history held reads the page before it. */
+/** How far out of view an end of the history held reads the page past it. */
 const HISTORY_REACH = 400;
 /**
  * The position of the last saved message, or tool call in one, that begins beyond the reach of the
@@ -156,12 +171,11 @@ function keepFrom(node: HTMLElement) {
   const position = found?.dataset.position ?? found?.dataset.message;
   return position === undefined ? undefined : Number(position);
 }
-function placePosition(node: HTMLElement, { top, anchor }: Position) {
-  const found = anchor && node.querySelector(`[data-message="${anchor.message}"]`);
-  if (!anchor || !found) node.scrollTop = top;
-  else
-    node.scrollTop +=
-      found.getBoundingClientRect().top - node.getBoundingClientRect().top + anchor.into;
+function placePosition(node: HTMLElement, { top, anchor, near }: Position) {
+  const found = anchor && node.querySelector(anchor.mark);
+  if (near?.element.isConnected) node.scrollTop += near.into - below(node, near.element);
+  else if (found) node.scrollTop += anchor.into - below(node, found);
+  else node.scrollTop = top;
 }
 /** What the bar over the conversation shows of a prompt: its first line of words, or how many
  * pictures it holds; cut far past any width the bar can show, and read no further, since a sent
@@ -222,8 +236,25 @@ const showPrompt =
       ? bar
       : { line, unloaded, shown: true };
   };
-export function Conversation({ state }: { state: SessionState }) {
+export function Conversation({ state: session }: { state: SessionState }) {
   const { controller, connection, connectionIssue } = useConnection();
+  // Around a place before the latest, that stretch of the history shows alone: see `showAt`.
+  const { past } = session;
+  const state = useMemo<SessionState>(
+    () =>
+      past
+        ? {
+            ...session,
+            saved: past,
+            blocks: [],
+            submissions: [],
+            notices: [],
+            running: false,
+            compacting: false,
+          }
+        : session,
+    [session, past],
+  );
   const runtime = useRuntime();
   const draft = useTextDraft(runtime.storage, connection?.id ?? '', state.id);
   const draftConflict = useDraftConflict(draft);
@@ -231,7 +262,8 @@ export function Conversation({ state }: { state: SessionState }) {
   useMentions(draft.setText);
   const profiles = useResource<Schema['ProfilesResponse']>('/v1/profiles');
   const inbox = useResource<Schema['InboxListResponse']>(sessionPath(state.id) + '/inbox');
-  const canWithdraw = useCan('sessions:w') && !state.session?.parent_id && !state.deleting;
+  // Only the end of the history can be taken back, or its queue.
+  const canWithdraw = useCan('sessions:w') && !state.session?.parent_id && !state.deleting && !past;
   // A sub-agent's messages are the prompts the agent that started it wrote.
   const fromPerson = !state.session?.parent_id;
   const [feedbackError, setFeedbackError] = useState<unknown>();
@@ -270,6 +302,7 @@ export function Conversation({ state }: { state: SessionState }) {
   function jumpToLatest() {
     const node = scroller.current;
     if (!node) return;
+    controller?.showLatest(state.id);
     held.current = undefined;
     following.current = true;
     node.scrollTop = node.scrollHeight;
@@ -324,7 +357,7 @@ export function Conversation({ state }: { state: SessionState }) {
   const liveKeys = new Set(live.flatMap((group) => (group.kind === 'user' ? [group.key] : [])));
   const recovered = problems.filter((submission) => !liveKeys.has(submission.key));
   const queued = pendingInboxMessages(
-    inbox.data?.items ?? [],
+    (!past && inbox.data?.items) || [],
     state.submissions,
     new Set([...liveKeys, ...problemKeys]),
   );
@@ -401,7 +434,7 @@ export function Conversation({ state }: { state: SessionState }) {
     return after;
   }, [messages]);
   // Each turn closes under the last group it added, once its record says how it ended.
-  const records = useTurnRecords(state);
+  const records = useTurnRecords(session);
   const turnEnds = useMemo(() => {
     const ends = new Map<string, number>();
     messages.forEach((group, position) => {
@@ -710,6 +743,22 @@ export function Conversation({ state }: { state: SessionState }) {
     turnEnds,
     turns,
   ]);
+  // The end of a stretch before the latest is not the latest, to follow.
+  useLayoutEffect(() => {
+    if (past) following.current = false;
+  }, [past]);
+  // Finding text went to `element`, in what the message at `position` says: the reader stays there as
+  // what is around it lays out, unless it is in sight at the latest.
+  function arrived(position: number, element: Element) {
+    const node = scroller.current;
+    if (!node) return;
+    if (following.current && node.scrollHeight - node.scrollTop - node.clientHeight <= 1) return;
+    release();
+    following.current = false;
+    const place = positionAt(node, `[data-said="${position}"]`);
+    positions.set(key, place);
+    held.current = { ...place, near: { element, into: below(node, element) } };
+  }
   // While the reader follows the latest, the conversation holds the history's last pages alone, so
   // a long session does not grow the page without end; reading up reads earlier ones again.
   useEffect(() => {
@@ -742,12 +791,15 @@ export function Conversation({ state }: { state: SessionState }) {
     const asked = prepending.current;
     prepending.current = undefined;
     if (!node || !asked || following.current) return;
-    // Above every message there is none to hold to, and one the page joined onto, which starts
-    // earlier now, is not where it was: what came in above is scrolled past instead.
-    const anchor = asked.place.anchor;
-    if (anchor && node.querySelector(`[data-message="${anchor.message}"]`))
-      placePosition(node, asked.place);
+    // One the page joined onto starts earlier now, and is not where it was: what came in above is
+    // scrolled past instead.
+    const { anchor } = asked.place;
+    if (anchor && node.querySelector(anchor.mark)) placePosition(node, asked.place);
     else node.scrollTop = asked.place.top + node.scrollHeight - asked.height;
+    // A place held may have been by the same.
+    const mark = held.current?.anchor?.mark;
+    if (held.current && !(mark && node.querySelector(mark)))
+      held.current = readPosition(node, false);
   }, [firstShown]);
   useEffect(() => {
     const node = scroller.current;
@@ -782,7 +834,17 @@ export function Conversation({ state }: { state: SessionState }) {
   return (
     <ImageViewerProvider onReturnFocus={() => scroller.current?.focus({ preventScroll: true })}>
       <div className="conversation-wrap">
-        <ConversationFind scroller={scroller} content={content} />
+        <ConversationFind
+          sessionId={state.id}
+          scroller={scroller}
+          content={content}
+          history={savedMessages}
+          onLeave={() => {
+            release();
+            prepending.current = undefined;
+          }}
+          onArrive={arrived}
+        />
         <div
           ref={scroller}
           className="conversation-scroll"
@@ -801,7 +863,7 @@ export function Conversation({ state }: { state: SessionState }) {
               // A held place moves only with the layout under it, which says nothing of the reader.
               if (!held.current) {
                 // Resizes move the position too, so only a move up at a steady height counts.
-                if (remaining <= 1) following.current = true;
+                if (remaining <= 1 && !past) following.current = true;
                 else if (top < lastScroll.current.top && height === lastScroll.current.height)
                   following.current = false;
                 positions.set(key, readPosition(node, following.current));
@@ -847,7 +909,7 @@ export function Conversation({ state }: { state: SessionState }) {
               }}
             >
               {state.saved?.earlier && (
-                <HistoryStart
+                <HistoryEdge
                   key={state.saved.before}
                   root={scroller}
                   onReach={() => {
@@ -874,6 +936,13 @@ export function Conversation({ state }: { state: SessionState }) {
                 !recovered.length &&
                 !queued.length && <Empty title="Send a message to begin" />}
               {savedMessages}
+              {past && (
+                <HistoryEdge
+                  key={past.position}
+                  root={scroller}
+                  onReach={() => void controller?.later(state.id)}
+                />
+              )}
               {(live.length > 0 || waiting) && (
                 <section className="live-preview">
                   {live.map((group, index) => (
@@ -981,7 +1050,7 @@ export function Conversation({ state }: { state: SessionState }) {
           </div>
           <div className="composer-dock" ref={dock} data-content-below={contentBelow}>
             {/* Folding a block can leave nothing below without a scroll that resumes following. */}
-            {showLatest && contentBelow && (
+            {showLatest && (contentBelow || past) && (
               <Button className="jump-latest" variant="secondary" size="sm" onClick={jumpToLatest}>
                 <ArrowDown size={14} />
                 Latest
@@ -989,7 +1058,7 @@ export function Conversation({ state }: { state: SessionState }) {
             )}
             <Composer
               key={key}
-              state={state}
+              state={session}
               draft={draft}
               profiles={profiles.data?.profiles ?? []}
               onError={setFeedbackError}
@@ -1099,16 +1168,20 @@ function AgentActivity({
   );
 }
 /** Markdown the session holds, whose relative links to files start from the session's folder. */
-function SessionMarkdown({ text }: { text: string }) {
+function SessionMarkdown({ text, said }: { text: string; said?: number | undefined }) {
   const workspace = useWorkspace();
-  return <Markdown text={text} base={workspace?.folder} />;
+  return <Markdown text={text} base={workspace?.folder} said={said} />;
 }
 /**
  * A person's words as they wrote them, as chat apps and Meka's screen show them: every line and
  * space kept, nothing read as Markdown, but for the blank lines around them.
  */
-function WrittenText({ text }: { text: string }) {
-  return <p className="written-text">{text.replace(/^(?:[ \t]*\n)+|(?:\n[ \t]*)+$/g, '')}</p>;
+function WrittenText({ text, said }: { text: string; said?: number | undefined }) {
+  return (
+    <p className="written-text" data-said={said}>
+      {text.replace(/^(?:[ \t]*\n)+|(?:\n[ \t]*)+$/g, '')}
+    </p>
+  );
 }
 /** What Meka wrote to send the agent back to work, kept apart from what the person wrote. */
 function Nudge({ kind, text }: { kind: string; text: string }) {
@@ -1164,29 +1237,29 @@ function ScheduledFire({
     </details>
   );
 }
-/** The top of the history held, which reads the page before it as it comes into view. */
-function HistoryStart({
+/** An end of the history held, which reads the page past it as it comes near the view. */
+function HistoryEdge({
   root,
   onReach,
 }: {
   root: RefObject<HTMLElement | null>;
   onReach: () => void;
 }) {
-  const start = useRef<HTMLDivElement>(null);
+  const edge = useRef<HTMLDivElement>(null);
   const reach = useEffectEvent(onReach);
   useEffect(() => {
-    const element = start.current;
+    const element = edge.current;
     if (!element) return;
     const observer = new IntersectionObserver(
       (records) => {
         if (records.some((record) => record.isIntersecting)) reach();
       },
-      { root: root.current, rootMargin: `${HISTORY_REACH}px 0px 0px` },
+      { root: root.current, rootMargin: `${HISTORY_REACH}px 0px` },
     );
     observer.observe(element);
     return () => observer.disconnect();
   }, [root]);
-  return <div ref={start} className="history-start" />;
+  return <div ref={edge} className="history-edge" />;
 }
 /** Who sent a message: the source its inbox items named, when every word came from that one. */
 function sender(message: ConversationMessage) {
@@ -1801,7 +1874,11 @@ function ContentBlock({
   asWritten?: boolean;
 }) {
   const words = (text: string) =>
-    asWritten ? <WrittenText text={text} /> : <SessionMarkdown text={text} />;
+    asWritten ? (
+      <WrittenText text={text} said={position} />
+    ) : (
+      <SessionMarkdown text={text} said={position} />
+    );
   switch (block.type) {
     case 'text':
     case 'refusal':

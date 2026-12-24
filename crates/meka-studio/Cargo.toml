@@ -31,6 +31,8 @@ notify = "8"
 openssl = { version = "0.10", features = ["vendored"] }
 p256 = { version = "0.14", features = ["ecdh", "ecdsa"] }
 percent-encoding = "2"
+pulldown-cmark = { version = "0.13", default-features = false }
+regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["http2", "json", "rustls", "stream"] }
 rpassword = "7"
 rusqlite = { version = "0.43", features = ["bundled"] }

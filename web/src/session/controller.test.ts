@@ -3083,6 +3083,136 @@ it('reads earlier history again after a rewind took all that was shown', async (
   );
 });
 
+/** `count` messages from `from`, as {@link said} words them. */
+const spoken = (from: number, count: number) =>
+  Array.from({ length: count }, (_, index) => `message ${from + index}`);
+
+it('shows a place far back in a stretch of its own, read on both ways until it joins the latest', async () => {
+  const f = await fixture();
+  f.history.sayAll(Array.from({ length: 100 }, (_, index) => said(index)));
+  const { controller, state } = await reopened(f, { pageSize: 10 });
+  vi.mocked(f.api.get).mockClear();
+  // Message 50 is at position 51.
+  await controller.showAt('s', 51);
+  expect(texts(state().past?.messages)).toEqual(spoken(41, 20));
+  expect(f.api.get).toHaveBeenCalledTimes(2);
+  // What is held of the latest stays, and takes what comes.
+  f.history.say(said(100));
+  await controller.refresh('s');
+  expect(texts(state().saved?.messages)).toEqual(spoken(90, 11));
+  await controller.earlier('s');
+  expect(texts(state().past?.messages)).toEqual(spoken(31, 30));
+  // Read already, it is not read again.
+  vi.mocked(f.api.get).mockClear();
+  await controller.showAt('s', 35);
+  expect(f.api.get).not.toHaveBeenCalled();
+  await controller.later('s');
+  await controller.later('s');
+  expect(texts(state().past?.messages)).toEqual(spoken(31, 50));
+  await controller.later('s');
+  expect(state().past).toBeUndefined();
+  expect(texts(state().saved?.messages)).toEqual(spoken(31, 70));
+  await controller.earlier('s');
+  expect(texts(state().saved?.messages)).toEqual(spoken(21, 80));
+});
+
+it('shows a place it holds, or one next to it, with the latest', async () => {
+  const f = await fixture();
+  f.history.sayAll(Array.from({ length: 100 }, (_, index) => said(index)));
+  const { controller, state } = await reopened(f, { pageSize: 10 });
+  await controller.showAt('s', 51);
+  await controller.showAt('s', 95);
+  expect(state().past).toBeUndefined();
+  expect(texts(state().saved?.messages)).toEqual(spoken(90, 10));
+  await controller.showAt('s', 86);
+  expect(state().past).toBeUndefined();
+  expect(texts(state().saved?.messages)).toEqual(spoken(76, 24));
+});
+
+it('shows the place asked for last, or the latest, whichever read lands later', async () => {
+  const f = await fixture();
+  f.history.sayAll(Array.from({ length: 100 }, (_, index) => said(index)));
+  const { controller, state } = await reopened(f, { pageSize: 10 });
+  const get = vi.mocked(f.api.get).getMockImplementation()!;
+  const held: (() => void)[] = [];
+  vi.mocked(f.api.get).mockImplementation(async <T>(path: string, query?: Query) => {
+    const answer = (await get(path, query)) as T;
+    await new Promise<void>((resolve) => held.push(resolve));
+    return answer;
+  });
+  const first = controller.showAt('s', 21);
+  const second = controller.showAt('s', 51);
+  await vi.waitFor(() => expect(held).toHaveLength(4));
+  held.slice(2).forEach((release) => release());
+  await second;
+  held.slice(0, 2).forEach((release) => release());
+  await first;
+  expect(texts(state().past?.messages)).toEqual(spoken(41, 20));
+  const third = controller.showAt('s', 21);
+  controller.showLatest('s');
+  await vi.waitFor(() => expect(held).toHaveLength(6));
+  held.forEach((release) => release());
+  await third;
+  expect(state().past).toBeUndefined();
+});
+
+it('leaves out what a rewind took once a stretch before it joins the latest', async () => {
+  const f = await fixture();
+  f.history.sayAll(
+    Array.from({ length: 40 }, (_, index) => ({ ...said(index), turn_id: `turn-${index >> 1}` })),
+  );
+  const { controller, state } = await reopened(f, { pageSize: 10 });
+  await controller.showAt('s', 16);
+  expect(texts(state().past?.messages)).toEqual(spoken(6, 20));
+  f.history.rewind('turn-10');
+  f.history.say(said(40));
+  await controller.refresh('s');
+  await controller.later('s');
+  expect(state().past).toBeUndefined();
+  expect(texts(state().saved?.messages)).toEqual([...spoken(6, 14), 'message 40']);
+});
+
+it('does not bring back what a rewind took while a stretch next to the latest was read', async () => {
+  const f = await fixture();
+  f.history.sayAll(
+    Array.from({ length: 40 }, (_, index) => ({ ...said(index), turn_id: `turn-${index >> 1}` })),
+  );
+  const { controller, state } = await reopened(f, { pageSize: 10 });
+  const get = vi.mocked(f.api.get).getMockImplementation()!;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  vi.mocked(f.api.get).mockImplementation(async <T>(path: string, query?: Query) => {
+    const answer = (await get(path, query)) as T;
+    if (path.endsWith('/history') && query?.limit === 10) await held;
+    return answer;
+  });
+  const showing = controller.showAt('s', 26);
+  f.history.rewind('turn-10');
+  f.history.say(said(40));
+  await controller.refresh('s');
+  release();
+  await showing;
+  expect(state().past).toBeUndefined();
+  expect(texts(state().saved?.messages)).toEqual([...spoken(16, 4), 'message 40']);
+});
+
+it('goes back to the latest to remove its last turns', async () => {
+  const f = await fixture();
+  f.history.sayAll(
+    Array.from({ length: 100 }, (_, index) => ({ ...said(index), turn_id: `turn-${index >> 1}` })),
+  );
+  const { controller, state } = await reopened(f, { pageSize: 10 });
+  vi.spyOn(f.api, 'getTagged').mockResolvedValue({
+    value: f.history.page({ limit: 1 }),
+    etag: 'tag',
+  });
+  const mutate = vi.spyOn(f.api, 'mutate').mockResolvedValue(undefined);
+  await controller.showAt('s', 21);
+  await controller.rewindLast('s', 1);
+  expect(state().past).toBeUndefined();
+  expect(mutate.mock.calls[0]?.[2]).toEqual({ turn_id: 'turn-49' });
+});
+
 it('reads earlier history to rewind more turns than are loaded', async () => {
   const f = await fixture();
   f.history.sayAll(

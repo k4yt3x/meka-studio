@@ -135,16 +135,20 @@ const alertTitles: Record<string, string> = {
 export const Markdown = memo(function Markdown({
   text,
   base,
+  said,
 }: {
   text: string;
   /** The folder a relative link to a file starts from; without it, links keep their addresses. */
   base?: string | undefined;
+  /** The history position of the message whose words these are, which finding text goes by. */
+  said?: number | undefined;
 }) {
   // Links to files open in the session's editor, which only a session's workspace has.
   const folder = useWorkspace() ? base : undefined;
   return (
     <div
       className="markdown"
+      data-said={said}
       onKeyDown={(event) => {
         if (event.target instanceof HTMLElement && event.target.classList.contains('katex-display'))
           scrollRegion(event, event.target);

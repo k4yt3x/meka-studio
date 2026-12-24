@@ -66,6 +66,19 @@ export function focusMessage() {
     ?.focus();
 }
 
+const finders = new Set<() => void>();
+/** Has `start` begin finding text in the conversation shown, until the returned function is called. */
+export function takeFind(start: () => void) {
+  finders.add(start);
+  return () => {
+    finders.delete(start);
+  };
+}
+/** Begins finding text in the conversation shown, as its shortcut does. */
+export function findInConversation() {
+  for (const start of finders) start();
+}
+
 /** A path as it is added to a message: quoted when it holds white space. */
 export function mentionPath(path: string): string {
   return /\s/.test(path) ? `\`${path}\`` : path;

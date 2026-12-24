@@ -17,6 +17,7 @@ import {
   answeredCalls,
   contextQuestion,
   extendHistory,
+  joinHistory,
   latestOf,
   prependHistory,
   rewindableTurns,
@@ -111,6 +112,8 @@ export interface SessionState {
   feed: 'connecting' | 'connected' | 'reconnecting' | 'closed' | 'unavailable' | 'unloaded';
   error?: Error;
   saved?: SavedHistory;
+  /** The history around a place before what `saved` holds, shown in its place: see `showAt`. */
+  past?: SavedHistory | undefined;
   loading: boolean;
   deleting: boolean;
   settingsPending: boolean;
@@ -190,6 +193,8 @@ interface Entry {
   compactionFrom?: number | undefined;
   /** The page of earlier history on its way. */
   loadingEarlier?: Promise<void> | undefined;
+  /** Gives up the read `showAt` has on its way, which a newer one or the latest replaces. */
+  placing?: AbortController | undefined;
   /** The last page of the history, read while this tab held none. */
   lastPage?: Promise<SavedHistory> | undefined;
   notificationsSince: number;
@@ -1833,17 +1838,98 @@ export class SessionController {
     }
     return (current) => extendHistory(current ?? held, items, position);
   }
-  /** Reads the page of history before what this tab holds, or waits for the one being read. */
+  /** Reads the page of history before what is shown, or waits for the one being read. */
   earlier(id: string): Promise<void> {
     const entry = this.entries.get(id);
-    if (!entry?.state.saved?.earlier) return Promise.resolve();
-    entry.loadingEarlier ??= this.readEarlier(entry, entry.state.saved.before).finally(() => {
-      entry.loadingEarlier = undefined;
+    const shown = entry?.state.past ?? entry?.state.saved;
+    if (!entry || !shown?.earlier) return Promise.resolve();
+    if (entry.loadingEarlier) return entry.loadingEarlier;
+    const reading = this.readEarlier(entry, shown.before).finally(() => {
+      if (entry.loadingEarlier === reading) entry.loadingEarlier = undefined;
     });
-    return entry.loadingEarlier;
+    entry.loadingEarlier = reading;
+    return reading;
   }
   /**
-   * Reads earlier history a page at a time until `enough` says what is held will do, or none is
+   * Shows the message at `position` of the session `id`: where what this tab holds of the history
+   * goes back that far, there; otherwise in a stretch of its own, a page to either side of it, so
+   * nothing between it and the latest is read. A newer ask, or going back to the latest, gives it
+   * up.
+   */
+  async showAt(id: string, position: number) {
+    const entry = this.entries.get(id);
+    if (!entry?.state.saved) return;
+    const holds = (history: SavedHistory | undefined) =>
+      history?.messages.some((message) => message.position === position);
+    if (holds(entry.state.saved)) return this.showLatest(id);
+    entry.placing?.abort();
+    if (holds(entry.state.past)) return;
+    entry.placing = new AbortController();
+    const signal = AbortSignal.any([entry.placing.signal, entry.abort.signal]);
+    const read = (query: { before: number } | { after: number }) =>
+      this.api.get<Schema['HistoryResponse']>(
+        sessionPath(id) + '/history',
+        { ...query, limit: this.pageSize() },
+        signal,
+      );
+    try {
+      const [upTo, after] = await Promise.all([
+        read({ before: position + 1 }),
+        read({ after: position }),
+      ]);
+      if (signal.aborted) return;
+      entry.loadingEarlier = undefined;
+      this.showPast(
+        entry,
+        startHistory([...upTo.items, ...after.items], position, upTo.next_before ?? undefined),
+        after.next_after == null,
+      );
+    } catch (error) {
+      if (!signal.aborted) this.publish(entry, { error: asError(error) });
+    }
+  }
+  /** Reads the page of history after the stretch shown before the latest. */
+  async later(id: string) {
+    const entry = this.entries.get(id);
+    const past = entry?.state.past;
+    if (!entry || !past) return;
+    try {
+      const page = await this.api.get<Schema['HistoryResponse']>(
+        sessionPath(id) + '/history',
+        { after: past.position, limit: this.pageSize() },
+        entry.abort.signal,
+      );
+      const current = entry.state.past;
+      // Another stretch shows by now, or a read asked for twice has landed.
+      if (current?.position !== past.position) return;
+      this.showPast(
+        entry,
+        extendHistory(current, page.items, past.position),
+        page.next_after == null,
+      );
+    } catch (error) {
+      if (!entry.abort.signal.aborted) this.publish(entry, { error: asError(error) });
+    }
+  }
+  /** Shows the end of the session `id`'s history again, after `showAt`. */
+  showLatest(id: string) {
+    const entry = this.entries.get(id);
+    if (!entry) return;
+    entry.placing?.abort();
+    if (!entry.state.past) return;
+    entry.loadingEarlier = undefined;
+    this.publish(entry, { past: undefined });
+  }
+  /** Shows `past`; once it reaches what this tab holds of the latest, or the `end`, as one with it. */
+  private showPast(entry: Entry, past: SavedHistory, end: boolean) {
+    const { saved, blocks } = entry.state;
+    if (!saved) return;
+    if (!end && past.position < saved.before) return this.publish(entry, { past });
+    const joined = joinHistory(past, saved);
+    this.publish(entry, { past: undefined, saved: joined, blocks: pastSaved(blocks, joined) });
+  }
+  /**
+   * Reads earlier history a page at a time until `enough` says what is shown will do, or none is
    * left to read.
    */
   async readEarlierUntil(id: string, enough: (saved: SavedHistory) => boolean | Promise<boolean>) {
@@ -1852,11 +1938,11 @@ export class SessionController {
     entry.readingBack = (entry.readingBack ?? 0) + 1;
     try {
       for (let page = 0; page < 50; page++) {
-        const saved = entry.state.saved;
-        if (!saved || (await enough(saved)) || !saved.earlier) return;
+        const shown = entry.state.past ?? entry.state.saved;
+        if (!shown || (await enough(shown)) || !shown.earlier) return;
         await this.earlier(id);
         // A read that failed, or found nothing, moves nothing.
-        if (entry.state.saved?.before === saved.before) return;
+        if ((entry.state.past ?? entry.state.saved)?.before === shown.before) return;
       }
     } finally {
       entry.readingBack--;
@@ -1869,9 +1955,11 @@ export class SessionController {
         { before, limit: this.pageSize() },
         entry.abort.signal,
       );
-      const current = entry.state.saved;
+      const { past } = entry.state;
+      const current = past ?? entry.state.saved;
       if (!current || current.before !== before || entry.abort.signal.aborted) return;
       const saved = prependHistory(current, page.items, page.next_before ?? undefined);
+      if (past) return this.publish(entry, { past: saved });
       // What the feed showed may be in the page just read.
       this.publish(entry, { saved, blocks: pastSaved(entry.state.blocks, saved) });
     } catch (error) {
@@ -2398,6 +2486,7 @@ export class SessionController {
    */
   async rewindLast(id: string, count: number) {
     this.editable(id);
+    this.showLatest(id);
     // Read at most once: what the context holds does not move while earlier history is read.
     let context: ReadonlySet<number> | undefined;
     let turns = new Map<string, RewindableTurn>();

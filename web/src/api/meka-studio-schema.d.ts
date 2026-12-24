@@ -845,6 +845,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/sessions/{id}/find': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Where the session `id` says `q`: in what people and the agent wrote, as the page shows it, not
+     *     in tool calls, their results or thinking.
+     */
+    get: operations['find'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/shell': {
     parameters: {
       query?: never;
@@ -1129,6 +1149,16 @@ export interface components {
           kind: 'folders';
           paths: string[];
         };
+    /** @description The matches found. */
+    Found: {
+      /** @description Whether older ones were not looked for, as the most were found. */
+      more: boolean;
+      /**
+       * @description The position in the session's history of each one's message, oldest first: a message that
+       *     matches twice is there twice.
+       */
+      positions: number[];
+    };
     /** @description How a repository stands. */
     GitStatus: {
       /**
@@ -3593,6 +3623,57 @@ export interface operations {
       };
       /** @description The push service no longer knows this device */
       410: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  find: {
+    parameters: {
+      query: {
+        /** @description The text, found whatever its letters' case. */
+        q: string;
+        /** @description Whether it is a regular expression, whose `^` and `$` are a line's. */
+        regex?: boolean;
+      };
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Found'];
+        };
+      };
+      /** @description `q` is no regular expression, or is too long */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      404: {
         headers: {
           [name: string]: unknown;
         };

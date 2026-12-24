@@ -372,13 +372,11 @@ export function TerminalView({
   }, [id, attempt, runtime]);
   const total = found && found.count >= MAX_MATCHES ? `${MAX_MATCHES}+` : String(found?.count);
   const count =
-    !query || !found
+    !query || !found?.count
       ? ''
-      : !found.count
-        ? 'No matches'
-        : found.index >= 0
-          ? `${found.index + 1} of ${total}`
-          : `${total} matches`;
+      : found.index >= 0
+        ? `${found.index + 1} of ${total}`
+        : `${total} matches`;
   return (
     <div
       className="terminal-view"
