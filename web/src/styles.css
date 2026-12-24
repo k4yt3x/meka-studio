@@ -4226,6 +4226,8 @@ summary.compaction-rule:hover::after {
 }
 .injected,
 .thinking {
+  --line: 2px;
+  position: relative;
   margin: 10px 0;
   border-left: 2px solid var(--border);
   padding-left: 13px;
@@ -4458,9 +4460,33 @@ summary.compaction-rule:hover::after {
 }
 /* Opened, the run sits under its line. */
 .steps-body[data-run] {
+  --line: 1px;
+  position: relative;
   margin-left: 6px;
   padding-left: 14px;
   border-left: 1px solid var(--border);
+}
+/* Over the border of what it folds, `--line` wide, and wide enough either side to press. */
+.fold-line {
+  position: absolute;
+  inset-block: 0;
+  left: calc(-7px - var(--line));
+  width: calc(14px + var(--line));
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+}
+.fold-line::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  left: 7px;
+  width: var(--line);
+  transition: background 0.12s;
+}
+.fold-line:hover::before {
+  background: var(--muted);
 }
 .live-preview {
   min-width: 0;

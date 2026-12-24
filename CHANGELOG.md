@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Accounts for Gemini, by an API key or a Google AI subscription.
 - A profile's deferred tools can be `indirect`, and can be set on OpenAI Chat Completions.
+- Clicking the line beside an open run of steps, thought, or note folds it, wherever you are in it.
 
 ### Changed
 

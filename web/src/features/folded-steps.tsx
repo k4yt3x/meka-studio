@@ -1,5 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { ChevronRight } from 'lucide-react';
+import { FoldLine } from '../components/fold-line';
 
 /** Runs opened or folded by hand, by session and run, kept as history loads again around them. */
 const chosen = new Map<string, boolean>();
@@ -48,18 +50,21 @@ export function Steps({
     else held.delete(id);
   }, [id, foldable, settled]);
   const open = !foldable || (choice ?? !settled);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const choose = (next: boolean) => {
+    remember(id, next);
+    setChoice(next);
+  };
   return (
     <div className="steps">
       {foldable && (
         <button
           key="toggle"
+          ref={toggle}
           type="button"
           className="steps-toggle"
           aria-expanded={open}
-          onClick={() => {
-            remember(id, !open);
-            setChoice(!open);
-          }}
+          onClick={() => choose(!open)}
         >
           <ChevronRight className="steps-chevron" size={14} aria-hidden="true" />
           <span className="steps-label">{label}</span>
@@ -68,6 +73,14 @@ export function Steps({
       )}
       {open && (
         <div key="steps" className="steps-body" data-run={foldable || undefined}>
+          {foldable && (
+            <FoldLine
+              fold={() => {
+                flushSync(() => choose(false));
+                return toggle.current;
+              }}
+            />
+          )}
           {children}
         </div>
       )}

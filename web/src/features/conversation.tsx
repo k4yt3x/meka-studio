@@ -62,6 +62,7 @@ import { Empty, ErrorNotice, Loading } from '../components/common';
 import { NoticeMessage, TurnNotice } from '../components/notice-message';
 import { ToolCard } from '../components/tool-card';
 import { EditPreview } from '../components/edit-preview';
+import { FoldLine } from '../components/fold-line';
 import { describeRun, isEdit, segments, toolPart, type Part, type Step } from '../session/steps';
 import { Steps } from './folded-steps';
 import { Markdown, MarkdownPreview } from '../components/markdown';
@@ -1120,6 +1121,7 @@ function Nudge({ kind, text }: { kind: string; text: string }) {
             ? 'Meka asked the agent for a reply it could show'
             : 'Meka sent the agent back to work'}
       </summary>
+      <FoldLine />
       <pre className="plain-text">{text}</pre>
     </details>
   );
@@ -1137,6 +1139,7 @@ function BackgroundReport({ tasks, text }: { tasks: readonly string[]; text: str
             ? `${tasks.length} background tasks reported: ${tasks.map(shortId).join(', ')}`
             : 'Background tasks reported'}
       </summary>
+      <FoldLine />
       <pre className="plain-text">{text}</pre>
     </details>
   );
@@ -1156,6 +1159,7 @@ function ScheduledFire({
       <summary>
         Schedule {shortId(schedule)} fired: {prompt.replace(/\s+/g, ' ').trim()}
       </summary>
+      <FoldLine />
       <pre className="plain-text">{text}</pre>
     </details>
   );
@@ -1380,6 +1384,7 @@ function Thinking({
           </span>
         )}
       </summary>
+      <FoldLine />
       {open && <SessionMarkdown text={text} />}
     </details>
   );
@@ -1805,6 +1810,7 @@ function ContentBlock({
       return (
         <details className="injected">
           <summary>Context added by Meka</summary>
+          <FoldLine />
           <pre className="plain-text">{block.text}</pre>
         </details>
       );
