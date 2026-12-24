@@ -4315,7 +4315,7 @@ summary.compaction-rule:hover::after {
   border-top: 1px solid var(--border);
   padding: 14px 0;
 }
-.tool-section > h4 {
+:is(.tool-section, .tool-section-heading) > h4 {
   margin-bottom: 8px;
   font-size: 0.73rem;
   font-weight: 550;
@@ -6051,7 +6051,7 @@ body:has(.panel-resize-handle[data-resizing='true']) {
   font-size: inherit;
 }
 .conversation-history .tool-card > summary,
-.conversation-history .tool-section > h4 {
+.conversation-history :is(.tool-section, .tool-section-heading) > h4 {
   font-size: 0.85em;
 }
 .conversation-history .json,
@@ -6111,7 +6111,9 @@ details > summary:has(.inline-heading) {
   justify-content: space-between;
   gap: 8px;
 }
-.files-link {
+.tool-link {
+  /* As tall as it is to press, without parting the heading from what it heads. */
+  margin-block: -8px 0;
   text-decoration: none;
 }
 /* Files, in a session's side panel: its path and toolbar stay, and the tree scrolls beneath. */

@@ -20,6 +20,7 @@ export function ToolCard({
   status,
   isError,
   preview,
+  link,
   children,
 }: {
   /** The call, the same live and saved, so a card opened live is open in history too. */
@@ -33,6 +34,8 @@ export function ToolCard({
   isError: boolean;
   /** What shows under the call, opened or not: the change an edit makes. */
   preview?: ReactNode;
+  /** Where the call leads, beside its arguments, as a file's does to Files. */
+  link?: ReactNode;
   children: ReactNode;
 }) {
   const summary = useMemo(
@@ -76,6 +79,7 @@ export function ToolCard({
           <div className="tool-section-heading">
             <h4>Arguments</h4>
             {path && <FilesLink path={path} />}
+            {link}
           </div>
           <Json value={input} />
         </div>

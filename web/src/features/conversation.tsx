@@ -14,9 +14,10 @@ import {
   type ReactNode,
   type RefObject,
 } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import {
   ArrowDown,
+  Bot,
   ChevronRight,
   FoldVertical,
   GitBranch,
@@ -51,7 +52,8 @@ import {
 } from '../session/history';
 import { isSessionRunning, isSwitchLocked, UnsentMessage } from '../session/controller';
 import { useDraftConflict, useDraftText, useTextDraft, type TextDraft } from '../session/drafts';
-import { subagentsQuery, useContextPositions, useSessionSelector } from '../session/hooks';
+import { subagentsQuery, useContextPositions } from '../session/hooks';
+import { runningCallQuery } from '../session/subagents';
 import { useMarkSeen } from '../session/unread';
 import { useTurnRecords } from '../session/turn-records';
 import { clock, formatWhen } from '../session/turn-summary';
@@ -220,22 +222,7 @@ const showPrompt =
       : { line, unloaded, shown: true };
   };
 export function Conversation({ state }: { state: SessionState }) {
-  const { api, controller, connection, connectionIssue } = useConnection();
-  // A running sub-agent's feed tells which call in this session runs it, and what it is doing.
-  // Only the most recently active two are followed: joining a feed replays the recent events Meka
-  // holds of it, which can run to megabytes, and many of those crowd out all else the page loads.
-  const subagents = useQuery(subagentsQuery(api, connection, state.id));
-  const runningSubagents =
-    subagents.data?.sessions
-      .filter((session) => session.turn_in_flight)
-      .slice(0, 2)
-      .map((session) => session.id)
-      .join(' ') ?? '';
-  useEffect(() => {
-    controller?.watch(runningSubagents.split(' ').filter(Boolean));
-  }, [controller, runningSubagents]);
-  // Only leaving lets go of them all; a change among them lets go of those no longer among them.
-  useEffect(() => () => controller?.watch([]), [controller]);
+  const { controller, connection, connectionIssue } = useConnection();
   const runtime = useRuntime();
   const draft = useTextDraft(runtime.storage, connection?.id ?? '', state.id);
   const draftConflict = useDraftConflict(draft);
@@ -1863,16 +1850,18 @@ function ContentBlock({
               <EditPreview name={block.name} input={block.input} />
             ) : undefined
           }
+          link={
+            agentCalls.has(block.name) && (
+              <SubagentLink
+                sessionId={sessionId}
+                call={block.id}
+                name={block.name}
+                input={block.input}
+                result={result?.content}
+              />
+            )
+          }
         >
-          {agentCalls.has(block.name) && (
-            <SubagentSection
-              sessionId={sessionId}
-              call={block.id}
-              name={block.name}
-              input={block.input}
-              result={result?.content}
-            />
-          )}
           {result && (
             <div className="tool-section">
               <h4>Result</h4>
@@ -1978,6 +1967,17 @@ const Tool = memo(function Tool({
           <EditPreview name={tool.name} input={tool.input} />
         ) : undefined
       }
+      link={
+        agentCalls.has(tool.name) && (
+          <SubagentLink
+            sessionId={sessionId}
+            call={tool.id}
+            name={tool.name}
+            input={tool.input}
+            result={['completed', 'error'].includes(tool.state) ? tool.content : undefined}
+          />
+        )
+      }
     >
       {/* The completion carries the whole output, so the stream gives way to the Result; a call
           that ended without one keeps what streamed. */}
@@ -1989,15 +1989,6 @@ const Tool = memo(function Tool({
           </ToolOutput>
         </div>
       )}
-      {agentCalls.has(tool.name) && (
-        <SubagentSection
-          sessionId={sessionId}
-          call={tool.id}
-          name={tool.name}
-          input={tool.input}
-          result={tool.content}
-        />
-      )}
       {tool.progress && <p>{tool.progress}</p>}
       {['completed', 'error'].includes(tool.state) && (
         <div className="tool-section">
@@ -2008,13 +1999,13 @@ const Tool = memo(function Tool({
     </ToolCard>
   );
 });
-/**
- * The sub-agent an `agent_spawn` or `agent_followup` call runs, and while it runs, the calls it
- * has made. Its own feed names the call; otherwise a follow-up names the sub-agent, perhaps by a
- * unique prefix, and a spawn reports it in its result.
- */
 const agentCalls = new Set(['agent_spawn', 'agent_followup']);
-function SubagentSection({
+/**
+ * Opens the session of the sub-agent an `agent_spawn` or `agent_followup` call ran, once it is
+ * known: the result names it, a follow-up names it itself, perhaps by a unique prefix, and while a
+ * spawn runs, the sub-agent says which call it runs for.
+ */
+function SubagentLink({
   sessionId,
   call,
   name,
@@ -2025,47 +2016,41 @@ function SubagentSection({
   call: string;
   name: string;
   input: unknown;
+  /** What the call returned, once it has. */
   result: readonly Schema['ToolResultContentView'][] | undefined;
 }) {
   const { api, connection } = useConnection();
-  const children = useQuery(subagentsQuery(api, connection, sessionId)).data?.sessions;
-  const running = useSessionSelector(
-    (states) =>
-      states.find(
-        ({ spawnedBy }) => spawnedBy?.sessionId === sessionId && spawnedBy.toolCallId === call,
-      ),
-    Object.is,
-  );
   // A report too large to keep inline keeps its opening, header included, as its preview.
   const [report = ''] = resultParts(result ?? []).flatMap((part) =>
     part.kind === 'text' ? [part.text] : [],
   );
-  const named =
-    name === 'agent_followup' ? (input as { id?: unknown } | null)?.id : spawnedAgent(report);
-  const matches =
-    typeof named === 'string' ? (children ?? []).filter(({ id }) => id.startsWith(named)) : [];
-  const id =
-    running?.id ??
-    (matches.length === 1
-      ? matches[0]!.id
-      : typeof named === 'string' && /^[0-9a-f-]{36}$/.test(named)
-        ? named
-        : undefined);
-  if (!id) return null;
-  const calls = (running?.blocks ?? []).flatMap((block) => {
-    const tool = block.kind === 'tool' ? running?.tools[block.id] : undefined;
-    return tool ? [tool.displaySummary ? `${tool.name}: ${tool.displaySummary}` : tool.name] : [];
+  const asked = name === 'agent_followup' ? (input as { id?: unknown } | null)?.id : undefined;
+  const named = spawnedAgent(report) ?? (typeof asked === 'string' && asked ? asked : undefined);
+  const known = named && /^[0-9a-f-]{36}$/.test(named) ? named : undefined;
+  const spawning = !result && name === 'agent_spawn';
+  const listed = useQuery({
+    ...subagentsQuery(api, connection, sessionId),
+    enabled: Boolean(api) && !known && (Boolean(named) || spawning),
   });
+  const children = listed.data?.sessions ?? [];
+  const running = spawning ? children.filter(({ turn_in_flight }) => turn_in_flight) : [];
+  const calls = useQueries({
+    queries: running.map(({ id }) => runningCallQuery(api, connection, id)),
+  });
+  const matches = named ? children.filter(({ id }) => id.startsWith(named)) : [];
+  const id =
+    known ??
+    (matches.length === 1 ? matches[0]!.id : undefined) ??
+    running[calls.findIndex(({ data }) => data === call)]?.id;
+  if (!id) return null;
   return (
-    <div className="tool-section">
-      <h4>Sub-agent</h4>
-      <p>
-        <a href={`#/sessions/${encodeURIComponent(id)}`}>
-          {children?.find((child) => child.id === id)?.title || 'Open its session'}
-        </a>
-      </p>
-      {calls.length > 0 && <pre className="plain-text">{calls.slice(-20).join('\n')}</pre>}
-    </div>
+    <a
+      className="button button-ghost button-small tool-link"
+      href={`#/sessions/${encodeURIComponent(id)}`}
+    >
+      <Bot size={14} aria-hidden="true" />
+      Open session
+    </a>
   );
 }
 const subscribeToNothing = () => () => {};

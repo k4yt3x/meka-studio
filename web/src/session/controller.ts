@@ -127,8 +127,6 @@ export interface SessionState {
   notices: SessionNotice[];
   submissions: Submission[];
   revision: number;
-  /** For a sub-agent seen running: the parent and its tool call that run it. */
-  spawnedBy?: { sessionId: string; toolCallId: string };
 }
 /** An image attached here, as bytes, or one the session's history holds, named by its hash. */
 export type ImageAttachment =
@@ -165,8 +163,6 @@ interface Entry {
   cursor?: string;
   selected: boolean;
   followed: boolean;
-  /** A running sub-agent's, read for the call in its parent that runs it. */
-  watched: boolean;
   epoch: number;
   snapshotEpoch: number;
   snapshotDeferred?: boolean;
@@ -415,8 +411,6 @@ export class SessionController {
   private listeners = new Set<() => void>();
   private snapshot: SessionState[] = [];
   private selected: string | undefined;
-  /** The running sub-agents whose feeds are read for their parent's calls. */
-  private watched = new Set<string>();
   private disposed = false;
   private completionListeners = new Set<(completion: TurnCompletion) => void>();
   onCompletion(listener: (completion: TurnCompletion) => void) {
@@ -645,12 +639,7 @@ export class SessionController {
   }
   private release(entry: Entry) {
     // A sub-agent's feed is only read: it goes once nothing shows it, though it still runs.
-    if (
-      entry.state.session?.parent_id &&
-      !entry.selected &&
-      !entry.watched &&
-      !entry.state.approvals.length
-    ) {
+    if (entry.state.session?.parent_id && !entry.selected && !entry.state.approvals.length) {
       entry.abort.abort();
       this.publish(entry, { feed: 'closed' });
       return;
@@ -744,7 +733,6 @@ export class SessionController {
       abort: new AbortController(),
       selected: this.selected === id,
       followed: false,
-      watched: this.watched.has(id),
       epoch: entry?.epoch ?? 0,
       snapshotEpoch: 0,
       ...(entry?.reconcileEpoch !== undefined ? { reconcileEpoch: entry.reconcileEpoch } : {}),
@@ -774,8 +762,6 @@ export class SessionController {
       if (session.parent_id && !session.turn_in_flight) {
         this.publish(entry, { feed: 'unavailable' });
         await this.refresh(entry.state.id);
-        // Watched for its parent, it has nothing to follow, so a later watch starts afresh.
-        this.release(entry);
         return;
       }
       // Both this snapshot and turn.started use the server's clock. Initial replay predates
@@ -982,14 +968,6 @@ export class SessionController {
         entry.epoch++;
         entry.reply = undefined;
         this.publish(entry, {
-          ...(string(data, 'source') === 'parent'
-            ? {
-                spawnedBy: {
-                  sessionId: string(data, 'parent_id'),
-                  toolCallId: string(data, 'tool_call_id'),
-                },
-              }
-            : {}),
           turnId,
           running: true,
           compacting,
@@ -2473,19 +2451,6 @@ export class SessionController {
       if (error instanceof ApiError && error.status === 412) throw this.changed(entry);
       throw error;
     }
-  }
-  /**
-   * Reads the feeds of the running sub-agents `ids`, for the calls in their parent that run them,
-   * letting go of those read before and not now.
-   */
-  watch(ids: readonly string[]) {
-    const before = this.watched;
-    this.watched = new Set(ids);
-    for (const [id, entry] of this.entries) {
-      entry.watched = this.watched.has(id);
-      if (before.has(id) && !entry.watched) this.release(entry);
-    }
-    for (const id of ids) void this.ensure(id).catch(() => {});
   }
   /**
    * Leaves the selection for another connection. Feeds stay open only for work in flight, so

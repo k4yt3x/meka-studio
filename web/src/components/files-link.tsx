@@ -9,7 +9,7 @@ export function FilesLink({ path }: { path: string }) {
   return (
     <button
       type="button"
-      className="button button-ghost button-small files-link"
+      className="button button-ghost button-small tool-link"
       onClick={() => workspace.openFiles(parent(path), basename(path))}
     >
       <FolderOpen size={14} aria-hidden="true" />

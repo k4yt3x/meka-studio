@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** Meka Studio requires Meka 0.98.0 or newer.
 - The desktop app comes with Meka 0.98.0.
 - A steer stays below the agent's work until the agent reads it, then moves to where it was read.
+- A sub-agent's call shows what the agent gets back, without a list of the sub-agent's own calls.
+- Every running sub-agent's call links to its session, not only the two most recent.
 
 ### Fixed
 
@@ -26,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A reply followed by a steer no longer shows twice after reloading mid-turn.
 - A finished reply no longer disappears while the next turn starts.
 - Live output no longer disappears when a provider uses the same tool call ID again.
+- The Arguments and Result headings in a tool call look alike.
 
 ### Security
 
