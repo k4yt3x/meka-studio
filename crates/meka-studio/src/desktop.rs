@@ -101,6 +101,10 @@ pub struct DesktopSettings {
     /// Whether GitHub is asked once a day for a newer release.
     #[schema(required = true)]
     pub check_updates: bool,
+    /// Whether the system draws the main window's title bar where the app would draw its own, in
+    /// the interface: on Windows.
+    #[schema(required = true)]
+    pub system_title_bar: bool,
 }
 
 impl Default for DesktopSettings {
@@ -115,6 +119,7 @@ impl Default for DesktopSettings {
             },
             notifications: true,
             check_updates: true,
+            system_title_bar: false,
         }
     }
 }

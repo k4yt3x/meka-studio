@@ -11,8 +11,9 @@ Besides Meka's sessions, projects, memory, skills, schedules, MCP servers, accou
 - **Sign-in**: a password or a passkey, with the devices signed in and a sign-in log.
 - **Files**: the session's folder as a tree, to upload, download, move and mention files.
 - **Git**: compare changes with the last commit, stage, commit, and browse the history.
+- **Workbench**: tabs beside the conversation for files, PDFs and terminals, hidden at a click.
 - **Editor**: VS Code's Monaco, following the agent's changes on disk, and a PDF viewer.
-- **Terminals**: editor tabs that keep running when you leave, for any device to return to.
+- **Terminals**: workbench tabs that keep running when you leave, for any device to return to.
 - **Push notifications**: when a turn finishes, fails, or waits for you, even with the app closed.
 - **Data saver**: fewer messages at once, pictures on tap, and batched replies.
 - **Shared preferences**: what conversations show and how they notify, on every device.

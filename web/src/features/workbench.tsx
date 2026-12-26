@@ -39,6 +39,7 @@ import { useDarkTheme } from '../components/theme';
 import { useTextZoom } from '../components/text-zoom';
 import { appleKeyboard, shortcutHint } from '../components/shortcut-keys';
 import { useShortcut } from '../components/use-shortcut';
+import { dragRegion } from '../components/title-bar';
 import { focusMessage, mentionPath, useWorkspace } from '../components/workspace';
 import { useRuntime, useSettings } from '../connections/context';
 import { fileIconName, iconUrl } from '../files/icons';
@@ -79,14 +80,15 @@ import { PdfView } from './pdf-view';
 import { LanguagePicker } from './language-picker';
 
 /**
- * The files and terminals open in a place, such as a session: a tab for each, and the one shown
- * below. Text opens in an editor, Monaco or, on a touch screen, CodeMirror; pictures, sound and
- * video show as they are, and PDFs as PDF.js draws them; anything else can be downloaded. Changes
- * are saved with Ctrl+S (⌘S), or Save; a file changed on disk meanwhile takes what is there when it
- * has no changes here, and otherwise asks. A terminal's tab is its shell: closing it ends the
- * shell. On a phone it covers the screen, with the tabs in a menu.
+ * The workbench: the files and terminals open in a place, such as a session, a tab for each, and
+ * the one shown below. Text opens in an editor, Monaco or, on a touch screen, CodeMirror; pictures,
+ * sound and video show as they are, and PDFs as PDF.js draws them; anything else can be downloaded.
+ * Changes are saved with Ctrl+S (⌘S), or Save; a file changed on disk meanwhile takes what is there
+ * when it has no changes here, and otherwise asks. A terminal's tab is its shell: closing it ends
+ * the shell. With no tabs, it offers what the + after them makes. On a phone it covers the screen,
+ * with the tabs in a menu.
  */
-export function EditorPane({
+export function Workbench({
   place,
   full,
   shown,
@@ -97,7 +99,7 @@ export function EditorPane({
   full: boolean;
   /** Whether it is in sight, where the keys that close and step through its tabs work. */
   shown: boolean;
-  /** Hides the pane, leaving its tabs open, as a phone's close button does. */
+  /** Hides the workbench, leaving its tabs open, as a phone's button does. */
   onHide: () => void;
 }) {
   const store = useEditorStore();
@@ -111,7 +113,7 @@ export function EditorPane({
   /** The path a new file is offered at, while one is being named. */
   const [newFile, setNewFile] = useState<string>();
   const { terminalFontSize } = useSettings();
-  // A size set with Ctrl and the wheel or keys lasts until the editor closes; Settings keeps the
+  // A size set with Ctrl and the wheel or keys lasts until the workbench closes; Settings keeps the
   // sizes, the editor's and the terminals'.
   const { fontSize, zoomBy } = useEditorZoom();
   const [terminalZoom, setTerminalZoom] = useState<number>();
@@ -122,6 +124,18 @@ export function EditorPane({
       ?.querySelector('.code-tab[data-selected]')
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [tabs.active]);
+  // And stays in sight as the tabs' row narrows, as when a side panel opens beside the workbench.
+  useEffect(() => {
+    const element = strip.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() =>
+      element
+        .querySelector('.code-tab[data-selected]')
+        ?.scrollIntoView({ block: 'nearest', inline: 'nearest' }),
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [full]);
   // A tab dragged with a mouse or pen shows, and moves among the others as it passes their middles.
   const drag = useRef<{ key: string; pointer: number; x: number; moved: boolean }>(undefined);
   // The click that ends a drag does not count as one on what it ends over.
@@ -319,7 +333,7 @@ export function EditorPane({
     );
   };
   return (
-    <section className="code-pane" data-layout={full ? 'full' : 'column'} aria-label="Editor">
+    <section className="code-pane" data-layout={full ? 'full' : 'column'} aria-label="Workbench">
       {full ? (
         <PhoneBar
           store={store}
@@ -336,6 +350,7 @@ export function EditorPane({
           className="code-tabs"
           role="tablist"
           aria-label="Open files and terminals"
+          {...dragRegion()}
           onWheel={(event) => {
             // A mouse's wheel scrolls the tabs sideways.
             if (!event.deltaX) event.currentTarget.scrollLeft += event.deltaY;
@@ -428,6 +443,20 @@ export function EditorPane({
         </div>
       )}
       <ErrorNotice error={closeError} />
+      {tabs.keys.length === 0 && (
+        <div className="code-start">
+          <Button variant="secondary" onClick={startNewFile}>
+            <FilePlus size={14} />
+            New file…
+          </Button>
+          {workspace?.openTerminal && (
+            <Button variant="secondary" onClick={() => workspace.openTerminal?.()}>
+              <SquareTerminal size={14} />
+              New terminal
+            </Button>
+          )}
+        </div>
+      )}
       {/* Terminals stay attached while another tab shows, to hear their shells end. */}
       {terminals.map((id) => (
         <TerminalBody
@@ -594,7 +623,7 @@ function Tab({
   );
 }
 
-/** On a phone, the bar over the tab shown: closing the editor, the tabs open, and saving. */
+/** On a phone, the bar over the tab shown: hiding the workbench, the tabs open, and saving. */
 function PhoneBar({
   store,
   place,
@@ -616,50 +645,56 @@ function PhoneBar({
   const tabs = store.tabs(place);
   return (
     <header className="code-phone-bar">
-      <Button variant="ghost" size="icon" aria-label="Close the editor" onClick={onHide}>
+      <Button variant="ghost" size="icon" aria-label="Hide workbench" onClick={onHide}>
         <X size={18} />
       </Button>
-      <DropdownMenu.Root modal={false}>
-        <DropdownMenu.Trigger asChild>
-          <button type="button" className="code-phone-files" aria-label="Open files and terminals">
-            <span>
-              {active?.dirty ? '• ' : ''}
-              {tabs.active && name(tabs.active)}
-            </span>
-            {tabs.keys.length > 1 && (
-              <span className="muted small">{tabs.keys.length.toLocaleString()} open</span>
-            )}
-            <ChevronDown size={14} aria-hidden="true" />
-          </button>
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Portal>
-          <DropdownMenu.Content
-            className="menu-panel"
-            align="start"
-            sideOffset={4}
-            collisionPadding={collisionPadding}
-          >
-            {tabs.keys.map((key) => (
-              <DropdownMenu.Item
-                key={key}
-                className="menu-item"
-                onSelect={() => store.show(place, key)}
-              >
-                {store.file(key)?.dirty ? '• ' : ''}
-                {name(key)}
-              </DropdownMenu.Item>
-            ))}
-            <DropdownMenu.Separator className="menu-separator" />
-            {newItems(DropdownMenu)}
-            {tabs.active && (
-              <>
-                <DropdownMenu.Separator className="menu-separator" />
-                {items(tabs.active, DropdownMenu)}
-              </>
-            )}
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
-      </DropdownMenu.Root>
+      {tabs.keys.length > 0 && (
+        <DropdownMenu.Root modal={false}>
+          <DropdownMenu.Trigger asChild>
+            <button
+              type="button"
+              className="code-phone-files"
+              aria-label="Open files and terminals"
+            >
+              <span>
+                {active?.dirty ? '• ' : ''}
+                {tabs.active && name(tabs.active)}
+              </span>
+              {tabs.keys.length > 1 && (
+                <span className="muted small">{tabs.keys.length.toLocaleString()} open</span>
+              )}
+              <ChevronDown size={14} aria-hidden="true" />
+            </button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content
+              className="menu-panel"
+              align="start"
+              sideOffset={4}
+              collisionPadding={collisionPadding}
+            >
+              {tabs.keys.map((key) => (
+                <DropdownMenu.Item
+                  key={key}
+                  className="menu-item"
+                  onSelect={() => store.show(place, key)}
+                >
+                  {store.file(key)?.dirty ? '• ' : ''}
+                  {name(key)}
+                </DropdownMenu.Item>
+              ))}
+              <DropdownMenu.Separator className="menu-separator" />
+              {newItems(DropdownMenu)}
+              {tabs.active && (
+                <>
+                  <DropdownMenu.Separator className="menu-separator" />
+                  {items(tabs.active, DropdownMenu)}
+                </>
+              )}
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+      )}
       {active?.kind === 'text' && (
         <Button
           size="sm"

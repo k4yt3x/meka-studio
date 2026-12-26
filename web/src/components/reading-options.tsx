@@ -64,9 +64,9 @@ export function SessionContent({
   beside = false,
   children,
 }: {
-  /** The session's heading, above the conversation and what is beside it, with its options. */
+  /** The session's header, above the conversation, with its options. */
   header?: ReactNode;
-  /** Whether the editor or the terminal is beside the conversation, which then is centered in its area. */
+  /** Whether the workbench is beside the conversation, which then is centered in its area. */
   beside?: boolean;
   children: ReactNode;
 }) {
@@ -91,8 +91,8 @@ export function SessionContent({
   const [overrides, setOverrides] = useState<Partial<ReadingOptions>>({});
   const options = useMemo(() => ({ ...saved, ...overrides }), [saved, overrides]);
   const pane = useRef<HTMLElement>(null);
-  // Beside the editor or the terminal, the conversation is a column of its own, centered in its
-  // area. Elsewhere, centered on the page, it could be pushed against an edge of its area where a
+  // Beside the workbench, the conversation is a column of its own, centered in its area.
+  // Elsewhere, centered on the page, it could be pushed against an edge of its area where a
   // panel takes much of the window: it is centered in its area then too. The offset, set for the
   // page, as for a browser's tab sidebar, is left out then.
   const [offPage, setOffPage] = useState(false);
@@ -115,6 +115,23 @@ export function SessionContent({
       window.removeEventListener('resize', measure);
     };
   }, [column, options.anchor, options.offset, options.maxWidth]);
+  // What scrolls the conversation keeps room for a scrollbar at both edges, so the column's area
+  // starts in from the pane's left edge: the styles place the page's center from where it starts.
+  useLayoutEffect(() => {
+    const node = pane.current;
+    const area = column?.parentElement;
+    if (!node || !area) return;
+    const measure = () =>
+      node.style.setProperty(
+        '--conversation-inset',
+        `${columnRoom(area).left - node.getBoundingClientRect().left}px`,
+      );
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [column]);
   const anchor = beside || offPage ? 'area' : options.anchor;
   const offset = anchor === options.anchor ? options.offset : 0;
   const position = useRef<ReadingPosition | undefined>(undefined);
@@ -274,6 +291,19 @@ function useReadingColumn(pane: RefObject<HTMLElement | null>) {
 }
 
 /**
+ * The room `area` has for the reading column in it: where it starts, from the window's left edge,
+ * and how wide it is.
+ */
+function columnRoom(area: HTMLElement) {
+  const style = getComputedStyle(area);
+  const paddingLeft = parseFloat(style.paddingLeft) || 0;
+  return {
+    left: area.getBoundingClientRect().left + area.clientLeft + paddingLeft,
+    width: area.clientWidth - paddingLeft - (parseFloat(style.paddingRight) || 0),
+  };
+}
+
+/**
  * Whether `column`, centered on the page and moved by `offset`, would reach past an edge of the
  * conversation area, which would leave it against that edge with room on the other side.
  */
@@ -281,10 +311,7 @@ function leavesPage(pane: HTMLElement, column: HTMLElement, offset: number) {
   const area = column.parentElement;
   const page = pane.closest('.app-shell')?.getBoundingClientRect();
   if (!area || !page) return false;
-  const style = getComputedStyle(area);
-  const paddingLeft = parseFloat(style.paddingLeft) || 0;
-  const width = area.clientWidth - paddingLeft - (parseFloat(style.paddingRight) || 0);
-  const left = area.getBoundingClientRect().left + area.clientLeft + paddingLeft;
+  const { left, width } = columnRoom(area);
   const center = page.left + page.width / 2 - left + offset;
   const half = column.getBoundingClientRect().width / 2;
   return center - half < -1 || center + half > width + 1;
@@ -300,10 +327,7 @@ function offsetRange(pane: HTMLElement | null, anchor: ReadingOptions['anchor'])
   const column = readingColumn(pane);
   const area = column?.parentElement;
   if (!column || !area) return;
-  const style = getComputedStyle(area);
-  const paddingLeft = parseFloat(style.paddingLeft) || 0;
-  const width = area.clientWidth - paddingLeft - (parseFloat(style.paddingRight) || 0);
-  const left = area.getBoundingClientRect().left + area.clientLeft + paddingLeft;
+  const { left, width } = columnRoom(area);
   const page = pane?.closest('.app-shell')?.getBoundingClientRect();
   const center = anchor === 'area' || !page ? width / 2 : page.left + page.width / 2 - left;
   const half = column.getBoundingClientRect().width / 2;

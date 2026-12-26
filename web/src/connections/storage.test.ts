@@ -372,6 +372,40 @@ it('keeps the side panel each session shows, a closed one apart from one never c
   expect(store.workspace('old')).toEqual({ tabs: ['/b.ts'], open: [] });
 });
 
+it('keeps whether each session hides its workbench, its tabs left as they are', () => {
+  const local = storage();
+  const store = new BrowserStorage(local);
+  let changes = 0;
+  store.subscribe(() => changes++);
+  store.saveWorkspace('s1', { tabs: ['/a.ts'], active: '/a.ts' });
+  store.saveWorkbenchHidden('s1', true);
+  expect(changes).toBe(1);
+  expect(store.workspace('s1')).toEqual({
+    tabs: ['/a.ts'],
+    active: '/a.ts',
+    open: [],
+    workbenchHidden: true,
+  });
+  // Hidden while it is hidden, or shown while it shows, is no change to tell of.
+  store.saveWorkbenchHidden('s1', true);
+  store.saveWorkbenchHidden('s2', false);
+  expect(changes).toBe(1);
+  // Its tabs change under it and leave it hidden.
+  store.saveWorkspace('s1', { tabs: ['/a.ts', '/b.ts'] });
+  expect(store.workspace('s1')?.workbenchHidden).toBe(true);
+  store.saveWorkbenchHidden('s1', false);
+  expect(changes).toBe(2);
+  expect(store.workspace('s1')).toEqual({ tabs: ['/a.ts', '/b.ts'], active: '/a.ts', open: [] });
+  // A place with nothing open has no workbench to hide.
+  store.saveWorkbenchHidden('s3', true);
+  expect(store.workspace('s3')).toBeUndefined();
+  local.setItem(
+    'meka-studio:v1:workspaces',
+    JSON.stringify({ odd: { tabs: ['/b.ts'], open: [], workbenchHidden: 'yes', at: 1 } }),
+  );
+  expect(store.workspace('odd')).toEqual({ tabs: ['/b.ts'], open: [] });
+});
+
 it('keeps where the editor was in the most recent files', () => {
   const store = new BrowserStorage(storage());
   for (let index = 0; index < 210; index++) store.saveEditorView(`/f${index}`, { line: index });

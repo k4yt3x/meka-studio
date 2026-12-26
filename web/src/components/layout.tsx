@@ -10,3 +10,16 @@ export function MekaStudioLink() {
 export function MekaLogo() {
   return <img className="meka-logo" src={`${import.meta.env.BASE_URL}meka-192.png`} alt="" />;
 }
+
+/**
+ * Meka Studio's logo and name, as they head the sidebar, or the window's title bar where the page
+ * draws it.
+ */
+export function Brand() {
+  return (
+    <span className="brand">
+      <MekaLogo />
+      Meka Studio
+    </span>
+  );
+}

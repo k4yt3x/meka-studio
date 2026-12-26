@@ -16,7 +16,9 @@ function subscribePadding(listener: () => void) {
   window.addEventListener('resize', changed);
   viewport?.addEventListener('resize', changed);
   const observer = new MutationObserver(changed);
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
+  // The root's style carries some of the insets, and its other attributes choose the styles that
+  // set the rest.
+  observer.observe(document.documentElement, { attributes: true });
   return () => {
     window.removeEventListener('resize', changed);
     viewport?.removeEventListener('resize', changed);
@@ -27,11 +29,16 @@ function paddingSnapshot() {
   padding ??= measurePadding();
   return padding;
 }
+/**
+ * What is over the page's top, each a length the root carries: the styles' `--app-inset-top` adds
+ * them up to start the page under them, and a menu stays clear of the same.
+ */
+export const TOP_INSETS = ['--safe-top', '--frame-height', '--connection-banner-height'] as const;
 function measurePadding() {
   const style = getComputedStyle(document.documentElement);
   const pixels = (name: string) => Number.parseFloat(style.getPropertyValue(name)) || 0;
   return [
-    10 + pixels('--safe-top') + pixels('--connection-banner-height'),
+    10 + TOP_INSETS.reduce((sum, name) => sum + pixels(name), 0),
     10 + pixels('--safe-right'),
     10 + pixels('--safe-bottom'),
     10 + pixels('--safe-left'),

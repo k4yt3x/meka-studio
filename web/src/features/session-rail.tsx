@@ -1,12 +1,5 @@
 import type { RefObject } from 'react';
-import {
-  Activity,
-  CalendarClock,
-  FolderOpen,
-  Gauge,
-  GitCompareArrows,
-  SquareTerminal,
-} from 'lucide-react';
+import { Activity, CalendarClock, FolderOpen, Gauge, GitCompareArrows } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { shortcutAttribute, shortcutHint, type Shortcut } from '../components/shortcut-keys';
 import type { Panel } from '../connections/storage';
@@ -22,21 +15,18 @@ const PANEL_ITEMS: Record<Panel, { Icon: typeof FolderOpen; shortcut: Shortcut }
 
 /**
  * The column of buttons at the right of a session on a wide screen: one for each side panel there
- * is, which shows one at a time, and below them the terminal's, which shows a terminal's tab in the
- * editor. Tasks counts the ones running, and the terminal is marked while a shell runs out of sight.
+ * is, which shows one at a time. Tasks counts the ones running.
  */
 export function SessionRail({
   panels,
   shown,
   onPanel,
-  terminal,
   running,
   buttons,
 }: {
   panels: readonly Panel[];
   shown: Panel | undefined;
   onPanel: (panel: Panel) => void;
-  terminal: { shown: boolean; running: boolean; onToggle: () => void } | undefined;
   /** How many background tasks are running. */
   running: number;
   /** Each panel's button, to give the keyboard back to when the panel closes. */
@@ -73,25 +63,6 @@ export function SessionRail({
           </Button>
         );
       })}
-      {terminal && (
-        <>
-          {panels.length > 0 && <span className="session-rail-divider" aria-hidden="true" />}
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={terminal.running && !terminal.shown ? 'Terminal, running' : 'Terminal'}
-            title={`Terminal (${shortcutHint('toggleTerminal')})`}
-            aria-keyshortcuts={shortcutAttribute('toggleTerminal')}
-            aria-pressed={terminal.shown}
-            onClick={terminal.onToggle}
-          >
-            <SquareTerminal size={18} aria-hidden="true" />
-            {terminal.running && !terminal.shown && (
-              <span className="session-rail-dot" aria-hidden="true" />
-            )}
-          </Button>
-        </>
-      )}
     </aside>
   );
 }

@@ -10,6 +10,7 @@ import { ErrorNotice, Loading } from './components/common';
 import { ConnectionBanner } from './components/connection-banner';
 import { trackFocusInput } from './components/focus-input';
 import { NotificationToasts } from './notifications/toasts';
+import { useChosenTitleBar } from './components/title-bar';
 import { useVisualViewport } from './components/visual-viewport';
 import { useShortcut } from './components/use-shortcut';
 import { SettingsControl, type SettingsSection } from './components/settings-control';
@@ -127,6 +128,7 @@ function Workspace() {
   );
   useShortcut('openSettings', () => openSettings(), Boolean(state.api));
   useDesktopWindowKeys();
+  useChosenTitleBar();
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const apply = () => {

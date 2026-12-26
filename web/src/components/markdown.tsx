@@ -93,7 +93,7 @@ function FencedBlock({ children }: ComponentProps<'pre'>) {
     <CodeBlock text={text} language={language} />
   );
 }
-/** A link to a file, which opens it in the editor, or to a folder, which opens it in Files. */
+/** A link to a file, which opens it in the workbench, or to a folder, which opens it in Files. */
 function FileAnchor({
   link,
   id,
@@ -143,7 +143,7 @@ export const Markdown = memo(function Markdown({
   /** The history position of the message whose words these are, which finding text goes by. */
   said?: number | undefined;
 }) {
-  // Links to files open in the session's editor, which only a session's workspace has.
+  // Links to files open in the session's workbench, which only a session's workspace has.
   const folder = useWorkspace() ? base : undefined;
   return (
     <div

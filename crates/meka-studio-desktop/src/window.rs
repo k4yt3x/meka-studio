@@ -27,18 +27,50 @@ use crate::{
 pub(crate) const MAIN: &str = "main";
 
 /// How the main window's title bar is drawn where the page has a part in it, which the page reads
-/// from the global `__MEKA_STUDIO_TITLE_BAR__`, set before its scripts run: by the page, with the
-/// window's buttons, on Windows; by macOS, its buttons over the page. Elsewhere the system draws
-/// it, as window managers differ too much for the page to, and the global is left unset.
-#[cfg(windows)]
-const TITLE_BAR: Option<&str> = Some("app");
-#[cfg(target_os = "macos")]
-const TITLE_BAR: Option<&str> = Some("overlay");
-#[cfg(not(any(windows, target_os = "macos")))]
-const TITLE_BAR: Option<&str> = None;
+/// by name from the global `__MEKA_STUDIO_TITLE_BAR__`, set before its scripts run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TitleBar {
+    /// By the page, in a row of its own across the window's top, with the window's buttons.
+    App,
+    /// By the system, as the settings choose over the page's.
+    System,
+    /// By macOS, its buttons over the page, whose top rows drag the window.
+    Overlay,
+}
 
-/// The window commands the page calls where it draws the title bar: dragging the window by its
-/// top rows, double-clicking them, and the buttons. The page can call nothing else of the app.
+impl TitleBar {
+    /// Its name, as the page reads it.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::App => "app",
+            Self::System => "system",
+            Self::Overlay => "overlay",
+        }
+    }
+
+    /// The main window's title bar with `settings`, where `own` is the one the app gives it: the
+    /// page's gives way to the system's where the settings choose that.
+    fn chosen(own: Option<Self>, settings: &DesktopSettings) -> Option<Self> {
+        match own {
+            Some(Self::App) if settings.system_title_bar => Some(Self::System),
+            own => own,
+        }
+    }
+}
+
+/// The title bar the app gives the main window: the page's on Windows, macOS's over the page
+/// there. Elsewhere the system draws it, as window managers differ too much for the page to, and
+/// the global is left unset.
+const TITLE_BAR: Option<TitleBar> = if cfg!(windows) {
+    Some(TitleBar::App)
+} else if cfg!(target_os = "macos") {
+    Some(TitleBar::Overlay)
+} else {
+    None
+};
+
+/// The window commands the page calls where it has a part in the title bar: dragging the window,
+/// double-clicking where it drags, and the buttons. The page can call nothing else of the app.
 const TITLE_BAR_PERMISSIONS: [&str; 6] = [
     "core:window:allow-start-dragging",
     "core:window:allow-internal-toggle-maximize",
@@ -122,9 +154,12 @@ pub(crate) fn open_main(app: &AppHandle, origin: &Url) -> tauri::Result<WebviewW
         .min_inner_size(400.0, 480.0)
         // Shown once it is in its place.
         .visible(false);
-    let window = match TITLE_BAR {
-        Some(title_bar) => window
-            .initialization_script(format!("window.__MEKA_STUDIO_TITLE_BAR__ = '{title_bar}';")),
+    let shell = app.state::<Arc<Shell>>();
+    let window = match TitleBar::chosen(TITLE_BAR, &shell.settings()) {
+        Some(title_bar) => window.initialization_script(format!(
+            "window.__MEKA_STUDIO_TITLE_BAR__ = '{}';",
+            title_bar.name()
+        )),
         None => window,
     };
     #[cfg(target_os = "macos")]
@@ -146,7 +181,6 @@ pub(crate) fn open_main(app: &AppHandle, origin: &Url) -> tauri::Result<WebviewW
             ),
         )?;
     }
-    let shell = app.state::<Arc<Shell>>();
     if let Some(zoom) = shell.memory().zoom
         && let Err(error) = window.set_zoom(scale(zoom))
     {
@@ -422,16 +456,32 @@ pub(crate) fn enter(app: &AppHandle, entry: &str) -> anyhow::Result<()> {
     let window = app
         .get_webview_window(MAIN)
         .ok_or_else(|| anyhow::anyhow!("the window is gone"))?;
+    let shell = app.state::<Arc<Shell>>();
     // The start page has no buttons of its own, so the system's title bar stays until Meka Studio,
-    // which draws the window's, opens: a start that fails can still be closed.
-    if TITLE_BAR == Some("app") {
-        window.set_decorations(false)?;
-    }
+    // which draws the window's where the settings leave it to the page, opens: a start that fails
+    // can still be closed.
+    draw_title_bar(&window, &shell.settings())?;
     window.navigate(entry.parse()?)?;
-    app.state::<Arc<Shell>>()
-        .entered
-        .store(true, Ordering::SeqCst);
+    shell.entered.store(true, Ordering::SeqCst);
     Ok(())
+}
+
+/// Has the system draw `window`'s title bar, or leaves it to the page, as `settings` say.
+fn draw_title_bar(window: &WebviewWindow, settings: &DesktopSettings) -> tauri::Result<()> {
+    match TitleBar::chosen(TITLE_BAR, settings) {
+        Some(TitleBar::App) => window.set_decorations(false),
+        Some(TitleBar::System) => window.set_decorations(true),
+        Some(TitleBar::Overlay) | None => Ok(()),
+    }
+}
+
+/// Draws the main window's title bar as `settings` now say, once Meka Studio is in it.
+pub(crate) fn redraw_title_bar(app: &AppHandle, settings: &DesktopSettings) -> tauri::Result<()> {
+    let shell = app.state::<Arc<Shell>>();
+    match app.get_webview_window(MAIN) {
+        Some(window) if shell.entered.load(Ordering::SeqCst) => draw_title_bar(&window, settings),
+        _ => Ok(()),
+    }
 }
 
 /// The window's zoom levels, in percent, as browsers step through them, from [`MIN_ZOOM`] to
@@ -609,7 +659,7 @@ pub(crate) fn chosen(app: &AppHandle, event: tauri::menu::MenuEvent) {
     }
 }
 
-/// macOS's menu bar: the system's usual items, but for Cmd+W, which closes an editor tab in Meka
+/// macOS's menu bar: the system's usual items, but for Cmd+W, which closes a workbench tab in Meka
 /// Studio, leaving Shift+Cmd+W to close the window, as Safari has it, and Quit, which asks first
 /// while a turn runs.
 #[cfg(target_os = "macos")]
@@ -734,6 +784,28 @@ mod tests {
         assert!(is_start_page(&at("tauri://localhost/index.html")));
         assert!(is_start_page(&at("http://tauri.localhost/index.html")));
         assert!(!is_start_page(&at("https://example.com/")));
+    }
+
+    #[test]
+    fn the_settings_choose_the_systems_title_bar_only_over_the_pages() {
+        let page = DesktopSettings::default();
+        let system = DesktopSettings {
+            system_title_bar: true,
+            ..page
+        };
+        assert_eq!(
+            TitleBar::chosen(Some(TitleBar::App), &page),
+            Some(TitleBar::App)
+        );
+        assert_eq!(
+            TitleBar::chosen(Some(TitleBar::App), &system),
+            Some(TitleBar::System)
+        );
+        assert_eq!(
+            TitleBar::chosen(Some(TitleBar::Overlay), &system),
+            Some(TitleBar::Overlay)
+        );
+        assert_eq!(TitleBar::chosen(None, &system), None);
     }
 
     #[test]

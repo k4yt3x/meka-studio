@@ -195,7 +195,7 @@ export interface SeenSessions {
   sessions: Readonly<Record<string, string>>;
 }
 const SEEN_LIMIT = 500;
-/** What a session had open in the editor, Files and the side panel, for a reload to put back. */
+/** What a session had open in the workbench, Files and the side panel, for a reload to put back. */
 export interface SavedWorkspace {
   /** Its tabs, in order: files by path, terminals as `src/editor/store.ts` names them. */
   tabs: readonly string[];
@@ -209,6 +209,8 @@ export interface SavedWorkspace {
   hidden?: true | undefined;
   /** The side panel it shows, `null` for none; absent until one is opened or closed in it. */
   panel?: Panel | null | undefined;
+  /** Whether its workbench is hidden, its tabs kept; absent while it shows. */
+  workbenchHidden?: true | undefined;
 }
 const WORKSPACES = PREFIX + 'workspaces';
 const WORKSPACE_LIMIT = 50;
@@ -236,6 +238,7 @@ function normalizeWorkspace(value: unknown): SavedWorkspace | undefined {
     open: strings(value.open),
     ...(value.hidden === true ? { hidden: true } : {}),
     ...(panel !== undefined ? { panel } : {}),
+    ...(value.workbenchHidden === true ? { workbenchHidden: true } : {}),
   };
 }
 /** The entries of `value`, a map, each with when it was last kept, most recent first. */
@@ -713,7 +716,7 @@ export class BrowserStorage {
     this.write(FOLDED_GROUPS + connectionId, groups.length ? JSON.stringify(groups) : null);
     this.emit();
   }
-  /** What `place` had open in the editor, Files and the side panel, as last kept. */
+  /** What `place` had open in the workbench, Files and the side panel, as last kept. */
   workspace(place: string): SavedWorkspace | undefined {
     const raw = this.read(WORKSPACES);
     if (this.workspacesCache?.raw !== raw) this.workspacesCache = { raw, value: parse(raw) };
@@ -744,6 +747,15 @@ export class BrowserStorage {
   savePanel(place: string, panel: Panel | null | undefined) {
     if (!this.keeping) return;
     this.saveWorkspace(place, { panel });
+    this.emit();
+  }
+  /**
+   * Keeps whether `place` hides its workbench, telling those following it. Its tabs are kept
+   * either way.
+   */
+  saveWorkbenchHidden(place: string, hidden: boolean) {
+    if (!this.keeping || (this.workspace(place)?.workbenchHidden === true) === hidden) return;
+    this.saveWorkspace(place, { workbenchHidden: hidden || undefined });
     this.emit();
   }
   /** Forgets what `places`, as sessions deleted, had open. */

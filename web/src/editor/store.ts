@@ -207,6 +207,8 @@ export function readText(text: string) {
 export class EditorStore {
   private files = new Map<string, OpenFile>();
   private places = new Map<string, Tabs>();
+  /** How many times each place's last tab has closed. */
+  private emptyings = new Map<string, number>();
   private shells = new Map<string, Gateway['TerminalView']>();
   /** Terminals closed or ended, which a list read before then still has. */
   private ended = new Set<string>();
@@ -357,6 +359,14 @@ export class EditorStore {
 
   tabs(place: string): Tabs {
     return this.places.get(place) ?? noTabs;
+  }
+
+  /**
+   * How many times the last tab of `place` has closed: what was asked of the place while it had
+   * tabs, or was to have them, holds until this changes.
+   */
+  emptied(place: string): number {
+    return this.emptyings.get(place) ?? 0;
   }
 
   /** The terminal `id`, as it was listed or started. */
@@ -693,7 +703,7 @@ export class EditorStore {
         preview:
           tabs.preview !== undefined && left.includes(tabs.preview) ? tabs.preview : undefined,
       });
-    else this.places.delete(place);
+    else if (this.places.delete(place)) this.emptyings.set(place, this.emptied(place) + 1);
     this.release(keys);
     this.emit();
   }
@@ -974,6 +984,7 @@ export class EditorStore {
   forgetAll() {
     for (const path of this.files.keys()) this.documents?.drop(path);
     this.files.clear();
+    for (const place of this.places.keys()) this.emptyings.set(place, this.emptied(place) + 1);
     this.places.clear();
     this.shells.clear();
     this.ended.clear();

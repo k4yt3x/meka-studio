@@ -1043,6 +1043,12 @@ export interface components {
        * @default true
        */
       notifications: boolean;
+      /**
+       * @description Whether the system draws the main window's title bar where the app would draw its own, in
+       *     the interface: on Windows.
+       * @default false
+       */
+      system_title_bar: boolean;
     };
     /** @description How the desktop app stands. */
     DesktopState: {

@@ -13,16 +13,17 @@ import {
   type CSSProperties,
 } from 'react';
 import {
+  AppWindow,
   ChevronLeft,
   CornerUpLeft,
   Ellipsis,
-  Folder,
   FolderOpen,
   GitCompareArrows,
   Info,
   LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
   Settings,
-  SquareTerminal,
   RefreshCw,
   Share as Export,
 } from 'lucide-react';
@@ -40,7 +41,7 @@ import {
 import type { Gateway } from '../api/gateway';
 import { FileBrowser, type FilesTarget } from './file-browser';
 import { GitPanel } from './git-panel';
-import { EditorPane } from './editor-pane';
+import { Workbench } from './workbench';
 import { editorStore, saveFirst, useEditorStore } from '../editor/use-editor';
 import { terminalOf, type Opening } from '../editor/store';
 import { basename, join, parent } from '../files/paths';
@@ -82,9 +83,15 @@ import {
   PANEL_TITLES,
   RAIL_WIDTH,
   SIDEBAR_RAIL_WIDTH,
-  WIDE_WIDTH,
-  panelMakesWay,
+  afterOpening,
+  fitsList,
+  standingAsk,
+  workspaceAsked,
   workspaceLayout,
+  workspaceShown,
+  type LastOpened,
+  type Opened,
+  type WorkbenchAsked,
   type WorkspaceSide,
 } from './workspace-layout';
 import { SessionRail } from './session-rail';
@@ -95,6 +102,8 @@ import { ReadingOptionsControl, SessionContent } from '../components/reading-opt
 import { useOverlayPadding } from '../components/visual-viewport';
 import { useSessionNavigation } from './session-navigation';
 import { useShortcut } from '../components/use-shortcut';
+import { dragRegion } from '../components/title-bar';
+import { InWindowFrame } from '../components/window-frame';
 import { shortcutAttribute, shortcutHint } from '../components/shortcut-keys';
 import { useOpenSettings } from '../components/settings-control';
 
@@ -206,10 +215,13 @@ export function SessionsPage({
   const editorTabs = editor.tabs(filesPlace);
   const terminalActive =
     editorTabs.active !== undefined && terminalOf(editorTabs.active) !== undefined;
-  const [mobileEditor, setMobileEditor] = useState(false);
-  // When the editor and the panel do not both fit beside the conversation, the one opened last
+  // The workbench as last asked for, which shows it with no tabs, and over a phone's screen.
+  const [asked, setAsked] = useState<WorkbenchAsked>();
+  const standing = standingAsk(asked, filesPlace, editor.emptied(filesPlace));
+  const mobileWorkbench = !desktop && Boolean(standing?.sheet);
+  // When the workbench and the panel do not both fit beside the conversation, the one opened last
   // shows.
-  const [lastOpened, setLastOpened] = useState<'panel' | 'editor'>('panel');
+  const [lastOpened, setLastOpened] = useState<LastOpened>('panel');
   // The list shown by hand where it does not fit stays, what is beside it narrowed, until
   // something is opened beside it.
   const [listByHand, setListByHand] = useState(false);
@@ -227,36 +239,76 @@ export function SessionsPage({
     (next: Panel | undefined) => runtime.storage.savePanel(filesPlace, next ?? null),
     [runtime, filesPlace],
   );
-  const editorWanted = desktop && !page && editorTabs.keys.length > 0;
-  const panelWanted = desktop && Boolean(panel);
-  // The list folds to its rail to make room for both.
-  const bothFit =
-    workspaceWidth >= SIDEBAR_RAIL_WIDTH + RAIL_WIDTH + MAIN_MIN + WIDE_WIDTH.min + PANEL_WIDTH.min;
-  const editorShown = editorWanted && (bothFit || !panelWanted || lastOpened === 'editor');
-  const shown = {
-    panel: panelWanted && (bothFit || !editorWanted || lastOpened === 'panel'),
-    wide: editorShown,
-  };
+  // Each session, and a new conversation, hides its workbench or not, its tabs kept either way.
+  const workbenchHidden = useSyncExternalStore(
+    runtime.storage.subscribe,
+    () => runtime.storage.workspace(filesPlace)?.workbenchHidden === true,
+  );
+  const keepWorkbenchHidden = useCallback(
+    (hidden: boolean) => runtime.storage.saveWorkbenchHidden(filesPlace, hidden),
+    [runtime, filesPlace],
+  );
+  // What is asked for beside the conversation, and what of it shows where not all of it fits.
+  const beside = workspaceAsked({
+    tabs: desktop && !page && editorTabs.keys.length > 0,
+    hidden: workbenchHidden,
+    empty: desktop && hasWorkspace && Boolean(standing),
+    panel: desktop && Boolean(panel),
+  });
+  const shown = workspaceShown({ width: workspaceWidth, asked: beside, lastOpened });
+  const workbenchShown = desktop ? shown.wide : mobileWorkbench;
+  const unsavedOutOfSight = !workbenchShown && editor.dirtyIn(filesPlace).length > 0;
   const shownPanel = shown.panel ? panel : undefined;
-  const preferred = {
+  const saved = {
     list: layout.sessionsWidth ?? LIST_WIDTH.default,
     panel: layout.panelWidth ?? PANEL_WIDTH.default,
     conversation: layout.conversationWidth ?? CONVERSATION_COLUMN.default,
   };
   const desired = {
-    list: resizing?.side === 'sessions' ? resizing.width : preferred.list,
-    panel: resizing?.side === 'panel' ? resizing.width : preferred.panel,
-    conversation: resizing?.side === 'conversation' ? resizing.width : preferred.conversation,
+    list: resizing?.side === 'sessions' ? resizing.width : saved.list,
+    panel: resizing?.side === 'panel' ? resizing.width : saved.panel,
+    conversation: resizing?.side === 'conversation' ? resizing.width : saved.conversation,
   };
   const columns = workspaceLayout({
     width: workspaceWidth,
     collapsed: layout.sessionsCollapsed,
     shownByHand: listByHand,
-    preferred,
     desired,
+    asked: beside,
     shown,
   });
   const listCollapsed = desktop && columns.listCollapsed;
+  // Read when something is opened by hand: what is asked for then, and how wide the page is.
+  const fit = useRef({ width: workspaceWidth, beside, lastOpened });
+  useEffect(() => {
+    fit.current = { width: workspaceWidth, beside, lastOpened };
+  });
+  /** Hides the workbench, its tabs kept. */
+  const hideWorkbench = useCallback(() => {
+    if (desktop && editor.tabs(filesPlace).keys.length > 0) keepWorkbenchHidden(true);
+    setAsked(undefined);
+  }, [desktop, editor, filesPlace, keepWorkbenchHidden, setAsked]);
+  /**
+   * Makes way for `opened`, opened by hand on a wide screen: what does not fit beside it at
+   * `width` is closed, not kept for a wider window.
+   */
+  const makeWay = useCallback(
+    (opened: Opened, width = fit.current.width) => {
+      if (!desktop) return;
+      const { beside, lastOpened } = fit.current;
+      const after = afterOpening(opened, { width, asked: beside, lastOpened });
+      if (beside.panel && !after.panel) keepPanel(undefined);
+      if (beside.wide && !after.wide) hideWorkbench();
+      setListByHand(after.listByHand);
+      // What is opened next in the same turn starts from this.
+      fit.current = {
+        width,
+        beside: { panel: after.panel, wide: after.wide },
+        lastOpened: opened === 'list' ? lastOpened : opened,
+      };
+    },
+    [desktop, keepPanel, hideWorkbench],
+  );
   function commitWidth(side: WorkspaceSide, width: number) {
     runtime.storage.layout(
       side === 'sessions'
@@ -267,11 +319,10 @@ export function SessionsPage({
     );
     setResizing(undefined);
   }
-  /** Shows the session list at `width`, the panel making way where it leaves the list no room. */
+  /** Shows the session list at `width`, what leaves it no room making way. */
   function showList(width: number) {
     runtime.storage.layout({ sessionsCollapsed: false });
-    if (panelMakesWay(width, preferred, shown)) keepPanel(undefined);
-    setListByHand(true);
+    makeWay('list', width);
   }
   const panelButtons = useRef(new Map<Panel, HTMLButtonElement>());
   const filesButton = useRef<HTMLButtonElement>(null);
@@ -281,7 +332,7 @@ export function SessionsPage({
   function showPanel(next: Panel | undefined) {
     if (next) {
       setLastOpened('panel');
-      setListByHand(false);
+      makeWay('panel');
     }
     if (desktop) keepPanel(next);
     else if (next && isWorkspacePanel(next)) {
@@ -313,15 +364,28 @@ export function SessionsPage({
     showPanel(open ? undefined : name);
   }
   const action = useAction();
-  /** Shows the editor, where a tab is opening or showing. */
-  function showEditor() {
-    setLastOpened('editor');
-    setListByHand(false);
+  /**
+   * Shows the workbench, where a tab is opening or showing, or it was asked for: with no tabs,
+   * empty, until one opens or it is hidden.
+   */
+  const showWorkbench = useCallback(() => {
+    setLastOpened('workbench');
+    makeWay('workbench');
+    keepWorkbenchHidden(false);
+    setAsked({ place: filesPlace, emptied: editor.emptied(filesPlace), sheet: !desktop });
     if (!desktop) {
-      setMobileEditor(true);
       setMobileFiles(false);
       setMobileDetails(false);
     }
+  }, [desktop, editor, filesPlace, keepWorkbenchHidden, setAsked, makeWay]);
+  /**
+   * Hides the workbench, its tabs kept, and on a wide screen hands the keyboard to the message;
+   * hidden, or where the side panel took its place, shows it.
+   */
+  function toggleWorkbench() {
+    if (!workbenchShown) return showWorkbench();
+    hideWorkbench();
+    if (desktop) focusMessage();
   }
   const startingTerminal = useRef(false);
   /**
@@ -334,7 +398,7 @@ export function SessionsPage({
     const place = filesPlace;
     const folder = cwd ?? (session ? session.working_directory : filesStart);
     startingTerminal.current = true;
-    showEditor();
+    showWorkbench();
     void action.run(async () => {
       try {
         const view = await runtime.gateway.send<Gateway['TerminalView']>('POST', '/api/terminals', {
@@ -359,34 +423,24 @@ export function SessionsPage({
    * last shown, or, with none, hands the keyboard to the message. On a phone it hides instead.
    */
   function toggleTerminal() {
-    if (terminalActive && (desktop ? editorShown : mobileEditor)) {
+    if (terminalActive && workbenchShown) {
       const back = editor.lastFile(filesPlace);
-      if (!desktop) setMobileEditor(false);
+      if (!desktop) setAsked(undefined);
       else if (back) editor.show(filesPlace, back);
       else focusMessage();
       return;
     }
     const last = editor.lastTerminal(filesPlace);
     if (!last) return startTerminal();
-    showEditor();
+    showWorkbench();
     editor.show(filesPlace, last);
   }
   const mentionTarget = useRef<((text: string) => void) | undefined>(undefined);
   const workspaceValue = useMemo<Workspace>(() => {
-    /** Shows the editor, as a file opens in it. */
-    const showOpened = () => {
-      setLastOpened('editor');
-      setListByHand(false);
-      if (!desktop) {
-        setMobileEditor(true);
-        setMobileFiles(false);
-        setMobileDetails(false);
-      }
-    };
-    /** Opens `path` in the editor, at `lines` if given. */
+    /** Opens `path` in the workbench, at `lines` if given. */
     const openFile = (path: string, how?: Opening) => {
       opening.current.store.open(opening.current.place, path, how);
-      showOpened();
+      showWorkbench();
     };
     /** Shows Files at the folder `path`, the entry `open` in it chosen. */
     const reveal = (path: string, open: string | undefined) => {
@@ -397,23 +451,24 @@ export function SessionsPage({
         nonce: (previous?.nonce ?? 0) + 1,
       }));
       setLastOpened('panel');
+      makeWay('panel');
       if (desktop) keepPanel('files');
       else {
         setFilesTab('files');
         setMobileFiles(true);
         setMobileDetails(false);
-        setMobileEditor(false);
+        setAsked(undefined);
       }
     };
     return {
       openFile,
       openChanges: (path, repo, how) => {
         opening.current.store.openChanges(opening.current.place, path, repo, how);
-        showOpened();
+        showWorkbench();
       },
       openCommitFile: (file, how) => {
         opening.current.store.openCommitFile(opening.current.place, file, how);
-        showOpened();
+        showWorkbench();
       },
       folder: filesStart,
       openTerminal: terminalAvailable ? (cwd) => terminalStarter.current(cwd) : undefined,
@@ -425,6 +480,7 @@ export function SessionsPage({
       },
       showContext: () => {
         setLastOpened('panel');
+        makeWay('panel');
         if (desktop) keepPanel('context');
         else {
           setPanelTab('context');
@@ -447,7 +503,32 @@ export function SessionsPage({
         };
       },
     };
-  }, [desktop, id, setPanelTab, setMobileEditor, terminalAvailable, filesStart, keepPanel]);
+  }, [
+    desktop,
+    id,
+    setPanelTab,
+    setAsked,
+    showWorkbench,
+    terminalAvailable,
+    filesStart,
+    keepPanel,
+    makeWay,
+  ]);
+
+  const workbenchButton = hasWorkspace && (
+    <Button
+      size="icon"
+      variant="ghost"
+      className="workbench-toggle"
+      aria-label={unsavedOutOfSight ? 'Workbench, changes not saved' : 'Workbench'}
+      title={workbenchShown ? 'Hide workbench' : 'Show workbench'}
+      aria-pressed={workbenchShown}
+      onClick={toggleWorkbench}
+    >
+      <AppWindow size={18} />
+      {unsavedOutOfSight && <span className="workbench-toggle-dot" aria-hidden="true" />}
+    </Button>
+  );
 
   function collapseList() {
     runtime.storage.layout({ sessionsCollapsed: true });
@@ -499,7 +580,6 @@ export function SessionsPage({
     if (sessionId) editor.restore(sessionId, live);
     editor.addTerminals(filesPlace, live);
   }, [editor, sessionId, filesPlace, live]);
-  const terminalShown = terminalActive && (desktop ? editorShown : mobileEditor);
   useShortcut('toggleTerminal', toggleTerminal, terminalAvailable);
   useShortcut('newTerminal', () => startTerminal(), terminalAvailable);
   useShortcut('toggleFiles', () => togglePanel('files'), panels.includes('files'));
@@ -516,10 +596,10 @@ export function SessionsPage({
     if (!searchRequested || !canRead || !searchInput.current) return;
     if (!desktop && !mobileSessionsOpen) return;
     // Read the committed width too: the initial ResizeObserver notification may still be pending.
-    // Only what shows competes with the list; keep the saved preferences otherwise.
+    // The list is judged beside what is asked for, as the layout judges it.
     const width = Math.min(workspaceWidth, workspace.current?.clientWidth ?? workspaceWidth);
     if (
-      (listCollapsed || (desktop && panelMakesWay(width, preferred, shown))) &&
+      (listCollapsed || (desktop && !listByHand && !fitsList(width, beside))) &&
       makingRoom.current++ < 3
     ) {
       showList(width);
@@ -580,6 +660,23 @@ export function SessionsPage({
         }
         className={`sessions-workspace ${desktop || !mobileSessionsOpen ? 'has-session' : ''} ${listCollapsed ? 'sessions-collapsed' : ''}`}
       >
+        {/* Where the page draws the window's title bar, that takes the place of the sidebar's
+            first row, and the sidebar's button stands in it, after the name. */}
+        {desktop && (
+          <InWindowFrame>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={listCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              title={listCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-expanded={!listCollapsed}
+              aria-controls="session-list"
+              onClick={() => (listCollapsed ? showList(workspaceWidth) : collapseList())}
+            >
+              {listCollapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+            </Button>
+          </InWindowFrame>
+        )}
         <aside id="session-list" className="session-list" aria-label="Sidebar">
           {listCollapsed && (
             <SidebarRail
@@ -632,7 +729,7 @@ export function SessionsPage({
               key={headingKey}
               beside={shown.wide}
               header={
-                <header className="session-toolbar" data-tauri-drag-region="deep">
+                <header className="session-toolbar" {...dragRegion(true)}>
                   <Button
                     variant="ghost"
                     size={id ? 'icon' : 'default'}
@@ -655,27 +752,17 @@ export function SessionsPage({
                       ) : (
                         <h1>New conversation</h1>
                       )}
-                      <p>
-                        {selected?.session?.parent_id ? (
-                          <a
-                            className="parent-session-link"
-                            href={`#/sessions/${encodeURIComponent(selected.session.parent_id)}`}
-                            aria-label="Back to parent session"
-                            title="Back to parent session"
-                          >
-                            <CornerUpLeft size={12} aria-hidden="true" />
-                            <span>Parent session</span>
-                          </a>
-                        ) : (
-                          <>
-                            <Folder size={12} aria-hidden="true" />
-                            <span>
-                              {selected?.session?.working_directory ??
-                                'Working directory not recorded'}
-                            </span>
-                          </>
-                        )}
-                      </p>
+                      {selected?.session?.parent_id && (
+                        <a
+                          className="parent-session-link"
+                          href={`#/sessions/${encodeURIComponent(selected.session.parent_id)}`}
+                          aria-label="Back to parent session"
+                          title="Back to parent session"
+                        >
+                          <CornerUpLeft size={12} aria-hidden="true" />
+                          Parent session
+                        </a>
+                      )}
                     </div>
                   )}
                   {(!id || selected?.session) && (
@@ -695,20 +782,8 @@ export function SessionsPage({
                             <RefreshCw size={18} />
                           </Button>
                         )}
+                      {!desktop && workbenchButton}
                       {/* A wide screen has these in the column at its right. */}
-                      {!desktop && terminalAvailable && (
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          aria-label="Terminal"
-                          title={`${terminalShown ? 'Hide terminal' : 'Show terminal'} (${shortcutHint('toggleTerminal')})`}
-                          aria-keyshortcuts={shortcutAttribute('toggleTerminal')}
-                          aria-pressed={terminalShown}
-                          onClick={toggleTerminal}
-                        >
-                          <SquareTerminal size={18} />
-                        </Button>
-                      )}
                       {!desktop && (
                         <Button
                           size="icon"
@@ -747,6 +822,8 @@ export function SessionsPage({
                           />
                         </>
                       )}
+                      {/* Last on a wide screen: at the seam the workbench opens along. */}
+                      {desktop && workbenchButton}
                     </div>
                   )}
                 </header>
@@ -781,8 +858,9 @@ export function SessionsPage({
                 </div>
               )}
             </SessionContent>
-            {desktop && editorTabs.keys.length > 0 && (
-              // Hidden, the editor stays, with its files, and its terminals attached to their shells.
+            {desktop && (editorTabs.keys.length > 0 || shown.wide) && (
+              // Hidden, the workbench stays, with its files, and its terminals attached to their
+              // shells.
               <div className="work-area" hidden={!shown.wide}>
                 <PanelResizeHandle
                   side="conversation"
@@ -793,7 +871,7 @@ export function SessionsPage({
                   onCommit={(width) => commitWidth('conversation', width)}
                   onCancel={() => setResizing(undefined)}
                 />
-                <EditorPane place={filesPlace} full={false} shown={shown.wide} onHide={() => {}} />
+                <Workbench place={filesPlace} full={false} shown={shown.wide} onHide={() => {}} />
               </div>
             )}
             {shownPanel && (
@@ -843,26 +921,17 @@ export function SessionsPage({
                 panels={panels}
                 shown={shownPanel}
                 onPanel={togglePanel}
-                terminal={
-                  terminalAvailable
-                    ? {
-                        shown: terminalShown,
-                        running: editorTabs.keys.some((key) => terminalOf(key) !== undefined),
-                        onToggle: toggleTerminal,
-                      }
-                    : undefined
-                }
                 running={runningTasks}
                 buttons={panelButtons}
               />
             )}
-            {!desktop && editorTabs.keys.length > 0 && (
-              <div className="code-sheet" hidden={!mobileEditor}>
-                <EditorPane
+            {!desktop && (editorTabs.keys.length > 0 || mobileWorkbench) && (
+              <div className="code-sheet" hidden={!mobileWorkbench}>
+                <Workbench
                   place={filesPlace}
                   full
-                  shown={mobileEditor}
-                  onHide={() => setMobileEditor(false)}
+                  shown={mobileWorkbench}
+                  onHide={() => setAsked(undefined)}
                 />
               </div>
             )}
@@ -1449,7 +1518,7 @@ function WorkspacePage({ page }: { page: SidebarPage }) {
       className="workspace-page"
       aria-label={SIDEBAR_PAGES.find((each) => each.id === page)?.name}
     >
-      <header className="session-toolbar page-toolbar" data-tauri-drag-region="deep">
+      <header className="session-toolbar page-toolbar" {...dragRegion(true)}>
         <Button variant="ghost" className="mobile-back" onClick={() => setMobileSessionsOpen(true)}>
           <ChevronLeft size={18} aria-hidden="true" />
           <span>Sessions</span>

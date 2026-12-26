@@ -2764,7 +2764,7 @@
       "DesktopSettings": {
         "type": "object",
         "description": "The desktop app's settings. One missing from the saved settings takes its default.",
-        "required": ["close", "notifications", "check_updates"],
+        "required": ["close", "notifications", "check_updates", "system_title_bar"],
         "properties": {
           "check_updates": {
             "type": "boolean",
@@ -2780,6 +2780,11 @@
             "type": "boolean",
             "description": "Whether system notifications are shown: of turns, downloads and newer releases.",
             "default": true
+          },
+          "system_title_bar": {
+            "type": "boolean",
+            "description": "Whether the system draws the main window's title bar where the app would draw its own, in\nthe interface: on Windows.",
+            "default": false
           }
         }
       },

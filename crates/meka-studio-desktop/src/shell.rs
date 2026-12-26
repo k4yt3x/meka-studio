@@ -334,6 +334,11 @@ impl Host for Shell {
         if settings.notifications != current.notifications {
             self.name_notifications(settings.notifications);
         }
+        if settings.system_title_bar != current.system_title_bar
+            && let Err(error) = window::redraw_title_bar(&self.app, &settings)
+        {
+            tracing::warn!("could not change who draws the window's title bar: {error}");
+        }
         *current = settings;
         drop(current);
         self.settings_changed.notify_one();

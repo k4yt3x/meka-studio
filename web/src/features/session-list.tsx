@@ -29,7 +29,7 @@ import { useAction } from '../components/actions';
 import { ErrorNotice, Loading } from '../components/common';
 import { Button } from '../components/ui/button';
 import { AccountMenu } from '../components/account-menu';
-import { MekaLogo } from '../components/layout';
+import { Brand } from '../components/layout';
 import { SessionListItem, type PinFocus } from './session-list-item';
 import { foldTree, sessionTree, subtreeOf } from './session-tree';
 import { useProjects } from './projects-query';
@@ -55,6 +55,7 @@ import {
 } from './session-groups';
 import { SIDEBAR_PAGES, type SidebarPage } from './sidebar-pages';
 import { useShortcut } from '../components/use-shortcut';
+import { dragRegion } from '../components/title-bar';
 import { adjacentSession, shortcutAttribute, shortcutHint } from '../components/shortcut-keys';
 
 /** What a row shows of a session this page follows, which its turn's every word does not change. */
@@ -767,11 +768,8 @@ export function SessionList({
   useShortcut('nextSession', () => moveSession(1), !pending && !error);
   return (
     <>
-      <header data-tauri-drag-region="deep">
-        <span className="sidebar-brand">
-          <MekaLogo />
-          Meka Studio
-        </span>
+      <header {...dragRegion(true)}>
+        <Brand />
         {onCollapse && (
           <Button
             variant="ghost"

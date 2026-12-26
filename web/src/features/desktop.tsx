@@ -5,6 +5,7 @@ import { gatewayKey, useConnection, useDesktopState, useRuntime } from '../conne
 import { useAction, type Action } from '../components/actions';
 import { Button } from '../components/ui/button';
 import { SwitchField } from '../components/ui/switch';
+import { TITLE_BAR_CHOSEN } from '../components/title-bar';
 import { ErrorNotice, Field } from '../components/common';
 
 /** Saves the desktop app's settings with a change applied, keeping how the app answers. */
@@ -39,7 +40,10 @@ const CLOSE_ACTIONS: Record<Gateway['CloseAction'], string> = {
   quit: 'Quit',
 };
 
-/** The desktop app's own settings: what closing the window does, and checking for updates. */
+/**
+ * The desktop app's own settings: what closing the window does, who draws its title bar where
+ * that is chosen, and checking for updates.
+ */
 export function DesktopAppSettings() {
   const saving = useSaveSettings();
   return (
@@ -64,6 +68,14 @@ export function DesktopAppSettings() {
             </select>
           </Field>
         </div>
+        {TITLE_BAR_CHOSEN && (
+          <SwitchField
+            label="System title bar"
+            checked={saving.settings?.system_title_bar ?? false}
+            disabled={saving.busy}
+            onCheckedChange={(checked) => saving.save({ system_title_bar: checked })}
+          />
+        )}
         <SwitchField
           label="Check for updates"
           checked={saving.settings?.check_updates ?? false}

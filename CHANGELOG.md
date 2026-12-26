@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A Workbench button in a session's header hides the workbench, its tabs left open, and shows it.
+- With no tab open, the Workbench button shows the workbench empty, to start a file or a terminal.
+- System title bar, in the desktop app's settings on Windows, has Windows draw the title bar.
+
+### Changed
+
+- The tabs beside the conversation are called the workbench, no longer the editor.
+- The buttons down the right edge are the side panels' alone.
+- A session's header is over the conversation alone.
+- The workbench, the side panel and its buttons run from the top, their first rows lined up.
+- On Windows the desktop app draws its own title bar, with its name and the window's buttons.
+- The sidebar and a side panel both stay open wherever they fit with everything at its narrowest.
+- Where the workbench and a side panel do not both fit, opening one closes the other.
+
+### Removed
+
+- The Terminal button: start a terminal from the workbench's + menu, or with Ctrl+`.
+- The working directory in a session's header: Files' path and the session's Settings show it.
+
+### Fixed
+
+- The tab shown no longer slides out of sight when the workbench narrows.
+- In the desktop app on Windows, the window's buttons work while a dialog is open.
+- Narrowing the window no longer brings the sidebar back when the workbench or a side panel hides.
+- The conversation has the same margin at each side, where it had more at the right.
+
 ## [0.52.0] - 2026-12-24
 
 ### Added

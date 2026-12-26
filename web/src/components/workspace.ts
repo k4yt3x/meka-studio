@@ -2,17 +2,18 @@ import { createContext, useContext, useEffect, useRef } from 'react';
 import type { CommitFile, Opening } from '../editor/store';
 
 /**
- * What a session's workspace offers what is shown in it: Files, opened at a path, the editor, its
- * terminals, the session's context, and the message being written, which a path can be added to.
+ * What a session's workspace offers what is shown in it: Files, opened at a path, the workbench,
+ * its terminals, the session's context, and the message being written, which a path can be added
+ * to.
  */
 export interface Workspace {
   /** Opens Files at the folder `path`, showing the file `open` in it, and opening it, if given. */
   openFiles(path: string, open?: string): void;
-  /** Opens the file `path` in the editor, as `how` says: at its lines, or as the preview tab. */
+  /** Opens the file `path` in the workbench, as `how` says: at its lines, or as the preview tab. */
   openFile(path: string, how?: Opening): void;
-  /** Opens the file `path` in the editor, beside what the last commit of `repo` holds. */
+  /** Opens the file `path` in the workbench, beside what the last commit of `repo` holds. */
   openChanges(path: string, repo: string, how?: Opening): void;
-  /** Opens `file`, as a commit holds it, in the editor, beside what the commit before held. */
+  /** Opens `file`, as a commit holds it, in the workbench, beside what the commit before held. */
   openCommitFile(file: CommitFile, how?: Pick<Opening, 'preview'>): void;
   /** The session's working directory, or the folder chosen for a new one. */
   folder: string;
@@ -20,7 +21,7 @@ export interface Workspace {
   showFile(path: string): void;
   /**
    * Starts a terminal in the folder `cwd`, the session's working directory unless given, in a tab
-   * of the editor; none where the session cannot have terminals.
+   * of the workbench; none where the session cannot have terminals.
    */
   openTerminal: ((cwd?: string) => void) | undefined;
   /** Shows the session's context. */

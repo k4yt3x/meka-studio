@@ -48,7 +48,7 @@ import {
   RestartMekaButton,
   UpdateNotice,
 } from './desktop';
-import { FileConflict } from './editor-pane';
+import { FileConflict } from './workbench';
 import { joinArgs, splitArgs } from './shell-args';
 
 /** A section of Settings: its heading, with `actions` beside it, over its groups. */
@@ -347,8 +347,8 @@ export function AppearanceSettings() {
               min={EDITOR_FONT.min}
               hint={
                 appleKeyboard()
-                  ? 'Cmd with =, - or 0, or a pinch, changes it until the editor closes.'
-                  : 'Ctrl with the wheel, =, - or 0 changes it until the editor closes.'
+                  ? 'Cmd with =, - or 0, or a pinch, changes it until the workbench closes.'
+                  : 'Ctrl with the wheel, =, - or 0 changes it until the workbench closes.'
               }
               onCommit={(size) => {
                 if (typeof size === 'number') runtime.storage.editorFontSize(size);
@@ -364,8 +364,8 @@ export function AppearanceSettings() {
                 min={TERMINAL_FONT.min}
                 hint={
                   appleKeyboard()
-                    ? 'Cmd with =, - or 0, or a pinch, changes it until the terminal is hidden.'
-                    : 'Ctrl with the wheel, =, - or 0 changes it until the terminal is hidden.'
+                    ? 'Cmd with =, - or 0, or a pinch, changes it until the workbench closes.'
+                    : 'Ctrl with the wheel, =, - or 0 changes it until the workbench closes.'
                 }
                 onCommit={(size) => {
                   if (typeof size === 'number') runtime.storage.terminalFontSize(size);

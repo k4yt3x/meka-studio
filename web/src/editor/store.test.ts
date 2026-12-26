@@ -665,6 +665,28 @@ describe('editor store', () => {
     store.move('s', terminalTab('t1'), 0);
     expect(store.tabs('s').keys).toEqual(['/w/a.png']);
   });
+
+  it('counts each time a place loses its last tab, however it goes', () => {
+    const { store } = setup({});
+    store.open('s', '/w/a.png');
+    store.open('s', '/w/b.png');
+    store.close('s', ['/w/a.png']);
+    // One of several closed leaves the place its tabs, and a place with none has none to lose.
+    store.close('other', []);
+    expect([store.emptied('s'), store.emptied('other')]).toEqual([0, 0]);
+    store.close('s', ['/w/b.png']);
+    expect(store.emptied('s')).toBe(1);
+    store.openTerminal('s', shell('t1'));
+    expect(store.emptied('s')).toBe(1);
+    store.terminalEnded('t1');
+    expect(store.emptied('s')).toBe(2);
+    store.open('s', '/w/a.png');
+    store.open('t', '/w/a.png');
+    store.forget(['s']);
+    expect([store.emptied('s'), store.emptied('t')]).toEqual([3, 0]);
+    store.forgetAll();
+    expect([store.emptied('s'), store.emptied('t')]).toEqual([3, 1]);
+  });
 });
 
 /** A terminal, as Meka Studio lists it. */
