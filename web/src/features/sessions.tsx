@@ -64,7 +64,15 @@ import { useLocation, useParams } from '@tanstack/react-router';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { SwitchField } from '../components/ui/switch';
-import { Empty, ErrorNotice, Field, FoldedText, Json, Loading } from '../components/common';
+import {
+  Empty,
+  ErrorNotice,
+  Field,
+  FoldedText,
+  Json,
+  Loading,
+  PanelViews,
+} from '../components/common';
 import { Conversation } from './conversation';
 import { NewConversation } from './new-conversation';
 import { WorkingDirectoryField } from './working-directory-picker';
@@ -890,7 +898,7 @@ export function SessionsPage({
                   onCancel={() => setResizing(undefined)}
                 />
                 {shownPanel === 'files' ? (
-                  <div className="details-panel-body files-panel-body">
+                  <div className="details-panel-body headed-panel-body">
                     <FileBrowser
                       key={filesPlace}
                       place={filesPlace}
@@ -900,12 +908,14 @@ export function SessionsPage({
                     />
                   </div>
                 ) : shownPanel === 'git' ? (
-                  <div className="details-panel-body files-panel-body">
+                  <div className="details-panel-body headed-panel-body">
                     <GitPanel key={filesPlace} place={filesPlace} start={filesStart} />
                   </div>
                 ) : (
                   selected?.session && (
-                    <div className="details-panel-body">
+                    <div
+                      className={`details-panel-body ${shownPanel === 'tasks' ? 'headed-panel-body' : ''}`}
+                    >
                       <SessionDetails
                         key={selected.id}
                         session={selected.session}
@@ -1437,38 +1447,19 @@ function SessionDetails({ session, tab }: { session: Schema['SessionResponse']; 
   );
   const [allTasks, setAllTasks] = useState(false);
   const shownTasks = tasks.data?.tasks.filter((task) => allTasks || task.status === 'running');
-  return (
-    <div className="stack">
-      {tab === 'context' && (
-        <>
-          <ErrorNotice error={context.error} />
-          {context.data ? (
-            <SessionContext context={context.data} session={session} />
-          ) : context.isPending ? (
-            <Loading fill />
-          ) : null}
-        </>
-      )}
-      {tab === 'tasks' && (
-        <>
-          <div className="detail-tabs" role="group" aria-label="Tasks shown">
-            <Button
-              variant={allTasks ? 'ghost' : 'secondary'}
-              size="sm"
-              aria-pressed={!allTasks}
-              onClick={() => setAllTasks(false)}
-            >
-              Running
-            </Button>
-            <Button
-              variant={allTasks ? 'secondary' : 'ghost'}
-              size="sm"
-              aria-pressed={allTasks}
-              onClick={() => setAllTasks(true)}
-            >
-              All
-            </Button>
-          </div>
+  if (tab === 'tasks')
+    return (
+      <div className="session-tasks">
+        <PanelViews
+          label="Tasks shown"
+          shown={allTasks ? 'all' : 'running'}
+          onShow={(view) => setAllTasks(view === 'all')}
+          views={[
+            { id: 'running', name: 'Running' },
+            { id: 'all', name: 'All' },
+          ]}
+        />
+        <div className="stack">
           <ErrorNotice error={tasks.error ?? action.error} />
           {shownTasks?.map((task) => (
             <article className="panel task-card" key={task.id}>
@@ -1503,6 +1494,19 @@ function SessionDetails({ session, tab }: { session: Schema['SessionResponse']; 
           {shownTasks?.length === 0 && (
             <Empty title={allTasks ? 'No background tasks' : 'No running tasks'} />
           )}
+        </div>
+      </div>
+    );
+  return (
+    <div className="stack">
+      {tab === 'context' && (
+        <>
+          <ErrorNotice error={context.error} />
+          {context.data ? (
+            <SessionContext context={context.data} session={session} />
+          ) : context.isPending ? (
+            <Loading fill />
+          ) : null}
         </>
       )}
       {tab === 'schedules' && <SchedulesPage sessionId={session.id} />}

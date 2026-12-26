@@ -88,6 +88,38 @@ export function FoldedText({ text, className }: { text: string; className?: stri
     </>
   );
 }
+/**
+ * The views a side panel switches between, in its first row: a button for each, the one shown
+ * pressed.
+ */
+export function PanelViews<View extends string>({
+  label,
+  views,
+  shown,
+  onShow,
+}: {
+  /** What the views are of, for those who do not see them. */
+  label: string;
+  views: readonly { id: View; name: ReactNode }[];
+  shown: View;
+  onShow: (view: View) => void;
+}) {
+  return (
+    <div className="panel-views" role="group" aria-label={label}>
+      {views.map(({ id, name }) => (
+        <Button
+          key={id}
+          size="sm"
+          variant={id === shown ? 'secondary' : 'ghost'}
+          aria-pressed={id === shown}
+          onClick={() => onShow(id)}
+        >
+          {name}
+        </Button>
+      ))}
+    </div>
+  );
+}
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="empty">

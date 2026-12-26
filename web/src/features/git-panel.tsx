@@ -12,7 +12,7 @@ import {
 import type { Gateway } from '../api/gateway';
 import { useConnection, useGateway, useRuntime, useSettings } from '../connections/context';
 import { useAction } from '../components/actions';
-import { Empty, ErrorNotice, Loading } from '../components/common';
+import { Empty, ErrorNotice, Loading, PanelViews } from '../components/common';
 import { Button } from '../components/ui/button';
 import { InputResizeHandle } from '../components/input-resize-handle';
 import { useMediaQuery } from '../components/media-query';
@@ -75,27 +75,25 @@ export function GitPanel({ place, start }: { place: string; start: string }) {
   const count = shown?.changes.filter((change) => change.kind !== 'ignored').length;
   return (
     <div className="file-browser changes">
-      <div className="changes-views" role="group" aria-label="Git views">
-        <Button
-          size="sm"
-          variant={view === 'changes' ? 'secondary' : 'ghost'}
-          aria-pressed={view === 'changes'}
-          onClick={() => setView('changes')}
-        >
-          Changes
-          {count !== undefined && count > 0 && (
-            <span className="changes-count">{count.toLocaleString()}</span>
-          )}
-        </Button>
-        <Button
-          size="sm"
-          variant={view === 'history' ? 'secondary' : 'ghost'}
-          aria-pressed={view === 'history'}
-          onClick={() => setView('history')}
-        >
-          History
-        </Button>
-      </div>
+      <PanelViews
+        label="Git views"
+        shown={view}
+        onShow={setView}
+        views={[
+          {
+            id: 'changes',
+            name: (
+              <>
+                Changes
+                {count !== undefined && count > 0 && (
+                  <span className="changes-count">{count.toLocaleString()}</span>
+                )}
+              </>
+            ),
+          },
+          { id: 'history', name: 'History' },
+        ]}
+      />
       <ErrorNotice error={status.error} />
       {status.isPending ? (
         <Loading fill />
