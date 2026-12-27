@@ -17,8 +17,12 @@ import { ConnectionRuntime } from './connections/runtime';
 import { browserStorage } from './connections/storage';
 import 'katex/contrib/copy-tex';
 import './styles.css';
+import { RAIL_WIDTH } from './features/workspace-layout';
 import { TITLE_BAR_CHOSEN } from './components/title-bar';
 import { WindowFrame } from './components/window-frame';
+// How wide the column of a session's panels' buttons is, for the styles: the grid's last column,
+// and what floats over a session stands clear of it.
+document.documentElement.style.setProperty('--rail-width', `${RAIL_WIDTH}px`);
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
 });

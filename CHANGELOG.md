@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Where the workbench and a side panel do not both fit, opening one closes the other.
 - Running and All head the Tasks panel in its first row, as Changes and History head Git's.
 - An image attached to a message shows as a thumbnail, which opens it in full.
+- In-app notifications stand under the first row, clear of the side panels' buttons, evenly spaced.
 
 ### Removed
 

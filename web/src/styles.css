@@ -48,6 +48,13 @@
   /* The first row of each column of a session beside the sidebar: its header, the workbench's
      tabs, which fill theirs, a panel's path. */
   --heading-height: 40px;
+  /* The session's header, which a phone makes taller. */
+  --header-height: var(--heading-height);
+  /* A page the sidebar leads to: how far down it starts, how tall its title row is, and how tall
+     the toolbar over it is, where it has one. */
+  --page-top: 48px;
+  --page-heading-height: 36px;
+  --page-toolbar-height: 0px;
   /* The row under it, of what acts on what is shown: an open file's bar, Files' toolbar. */
   --bar-height: 32px;
   /* The row the page draws across the top as the desktop app's title bar, where it does. */
@@ -643,7 +650,7 @@ progress:where(:not([data-surface^='monaco'] *)) {
   width: 100%;
   max-width: 960px;
   margin: 0 auto;
-  padding: 48px 44px 70px;
+  padding: var(--page-top) 44px 70px;
 }
 /* As tall as a button, so a heading without one sits where a heading with one does. */
 .page-heading {
@@ -651,7 +658,7 @@ progress:where(:not([data-surface^='monaco'] *)) {
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  min-height: 36px;
+  min-height: var(--page-heading-height);
   margin-bottom: 32px;
 }
 .panel {
@@ -1242,15 +1249,26 @@ pre.bounded {
 .notification-settings-row ~ .notification-settings-row {
   margin-top: 14px;
 }
+/* Notifications stand in the top right corner of what the page shows, as far from the row above
+   them as from the edge beside them, and from each other: under the title row of a page the
+   sidebar leads to, or, in a session, under its first row and clear of the panels' buttons. */
 .notification-toasts {
+  --inset: 12px;
   position: fixed;
-  top: calc(var(--app-top) + 76px);
-  right: calc(16px + var(--safe-right));
+  top: calc(
+    var(--app-top) + var(--page-toolbar-height) + var(--page-top) + var(--page-heading-height) +
+      var(--inset)
+  );
+  right: calc(var(--inset) + var(--safe-right));
   z-index: 80;
   display: grid;
-  gap: 10px;
-  width: min(360px, calc(var(--app-width) - 32px));
+  gap: var(--inset);
+  width: min(360px, calc(var(--app-width) - 2 * var(--inset)));
   pointer-events: none;
+}
+:root:has(.session-rail) .notification-toasts {
+  top: calc(var(--app-top) + var(--header-height) + var(--inset));
+  right: calc(var(--rail-width) + var(--inset) + var(--safe-right));
 }
 .notification-toast {
   display: flex;
@@ -1321,9 +1339,10 @@ pre.bounded {
     transform: translateY(0);
   }
 }
-@media (max-width: 760px) {
+/* On a phone, under the header, in the middle. */
+@media (max-width: 820px), (pointer: coarse) and (max-height: 500px) {
   .notification-toasts {
-    top: calc(var(--app-top) + 64px);
+    top: calc(var(--app-top) + var(--header-height) + var(--inset));
     right: calc(var(--safe-right) + var(--app-width) / 2);
     transform: translateX(50%);
   }
@@ -3475,7 +3494,7 @@ progress:where(:not([data-surface^='monaco'] *))::-moz-progress-bar {
 }
 
 .session-toolbar {
-  height: var(--heading-height);
+  height: var(--header-height);
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
@@ -3580,6 +3599,9 @@ progress:where(:not([data-surface^='monaco'] *))::-moz-progress-bar {
 }
 .window-restore {
   transform: scaleX(-1);
+}
+:root[data-title-bar='overlay'] {
+  --page-toolbar-height: var(--header-height);
 }
 :root[data-title-bar='overlay'] .workspace-page > .page-toolbar {
   display: flex;
@@ -5470,8 +5492,11 @@ body:has(.settings-dialog[data-state='open']) .approval-tray {
   .session-toolbar {
     padding-left: 14px;
   }
+  :root {
+    --page-top: 35px;
+  }
   .page {
-    padding: 35px 28px;
+    padding: var(--page-top) 28px;
   }
   .toolbar-actions {
     gap: 3px;
@@ -5586,8 +5611,11 @@ body:has(.settings-dialog[data-state='open']) .approval-tray {
   }
   /* On a phone, the header is taller, for a finger, and a sub-agent's way back is under its
      title. */
+  :root {
+    --header-height: 56px;
+    --page-top: 30px;
+  }
   .session-toolbar {
-    height: 56px;
     padding: 0 8px 0 10px;
     gap: 6px;
   }
@@ -5606,7 +5634,7 @@ body:has(.settings-dialog[data-state='open']) .approval-tray {
     align-self: flex-start;
   }
   .page {
-    padding: 30px 22px;
+    padding: var(--page-top) 22px;
   }
   .page-heading {
     align-items: flex-start;
@@ -5649,8 +5677,11 @@ body:has(.settings-dialog[data-state='open']) .approval-tray {
   }
 }
 @media (max-width: 420px) {
+  :root {
+    --page-top: 26px;
+  }
   .page {
-    padding: 26px 16px;
+    padding: var(--page-top) 16px;
   }
   .conversation-width {
     --conversation-gutter: 12px;

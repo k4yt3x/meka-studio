@@ -89,7 +89,6 @@ import {
   LIST_WIDTH,
   MAIN_MIN,
   PANEL_TITLES,
-  RAIL_WIDTH,
   SIDEBAR_RAIL_WIDTH,
   afterOpening,
   fitsList,
@@ -654,7 +653,6 @@ export function SessionsPage({
             '--sessions-width': `${columns.list.width}px`,
             '--panel-width': `${columns.panel.width}px`,
             '--conversation-width': `${columns.conversation.width}px`,
-            '--rail-width': `${RAIL_WIDTH}px`,
             '--sidebar-rail-width': `${SIDEBAR_RAIL_WIDTH}px`,
             ...(desktop
               ? {
