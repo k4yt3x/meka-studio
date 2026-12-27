@@ -136,6 +136,22 @@ describe('workspace layout', () => {
     expect(layout(1920, { panel: true, wide: true }).conversation.width).toBe(480);
   });
 
+  it('lets the panel and the list widen as far beside an even split wherever they stand', () => {
+    const most = (panel: number) =>
+      workspaceLayout({
+        width: 1600,
+        collapsed: false,
+        desired: { list: 236, panel, conversation: undefined },
+        asked: { panel: true, wide: true },
+        shown: { panel: true, wide: true },
+      });
+    // Down to the conversation's least and the workbench's, not to half of what is left now.
+    const room = 1600 - RAIL_WIDTH - 236;
+    expect(most(300).panel.max).toBe(room - MAIN_MIN - WIDE_WIDTH.min);
+    expect(most(500).panel.max).toBe(most(300).panel.max);
+    expect(most(500).list.max).toBe(1600 - RAIL_WIDTH - MAIN_MIN - WIDE_WIDTH.min - 500);
+  });
+
   it('narrows the panel to its least before the conversation', () => {
     const columns = layout(RAIL_WIDTH + SIDEBAR_RAIL_WIDTH + MAIN_MIN + 300, {
       panel: true,

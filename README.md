@@ -56,7 +56,7 @@ The dev server passes `/api` and `/meka` to Meka Studio at `MEKA_STUDIO_GATEWAY`
 ## Documentation
 
 - [Installing Meka Studio](docs/install.md): the desktop app, the server, HTTPS, and your phone
-- [Using Meka Studio](docs/usage.md): signing in, the desktop app, Files, Git, the editor, and terminals
+- [Using Meka Studio](docs/usage.md): signing in, the desktop app, Files, Git, the workbench, and terminals
 - [API support](docs/api-coverage.md): supported Meka operations and limits
 - [Architecture](docs/architecture.md): the server, the desktop app, the interface, and their invariants
 - [Development](docs/development.md): layout, running it, checks, and releases

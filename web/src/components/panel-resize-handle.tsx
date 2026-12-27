@@ -63,10 +63,12 @@ export function PanelResizeHandle({
       }}
       onPointerUp={(event) => {
         if (!drag.current) return;
-        const width = drag.current.current;
+        const { width, current } = drag.current;
         drag.current = null;
         setDragging(false);
-        onCommit(clamp(width));
+        // A press that moved nothing gives no width: one not kept stays so, following the window.
+        if (current === width) onCancel();
+        else onCommit(clamp(current));
         event.currentTarget.releasePointerCapture(event.pointerId);
       }}
       onLostPointerCapture={() => {

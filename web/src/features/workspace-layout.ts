@@ -194,7 +194,10 @@ export function workspaceLayout({
   const conversationMax = Math.max(MAIN_MIN, room - panelSpace - WIDE_WIDTH.min);
   const even = Math.floor((room - panelSpace) / 2);
   const conversation = Math.min(Math.max(MAIN_MIN, desired.conversation ?? even), conversationMax);
-  const beside = shown.wide ? conversation + WIDE_WIDTH.min : MAIN_MIN;
+  // What the conversation keeps as the list or the panel widens: the width asked for it, or its
+  // least where it shares the room, so how far they widen does not move as they do.
+  const kept = desired.conversation === undefined ? MAIN_MIN : conversation;
+  const beside = shown.wide ? kept + WIDE_WIDTH.min : MAIN_MIN;
   return {
     listCollapsed,
     list: {
