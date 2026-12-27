@@ -236,6 +236,32 @@ it('tracks seen sessions only forward, shares them across tabs, and bounds them'
   expect(bounded.baseline).toBe(at(1));
 });
 
+it('marks every session seen up to a time, moving none backward', () => {
+  const local = storage();
+  const a = new BrowserStorage(local);
+  const b = new BrowserStorage(local);
+  a.seenBaseline('meka-studio', '2026-09-26T10:00:00Z');
+  a.markSeen('meka-studio', 'before', '2026-09-26T11:00:00Z');
+  a.markSeen('meka-studio', 'after', '2026-09-26T13:00:00Z');
+  let changes = 0;
+  a.subscribe(() => changes++);
+  a.markAllSeen('meka-studio', '2026-09-26T12:00:00Z');
+  // The baseline speaks for what was viewed before it; what was viewed since keeps its own time.
+  const seen = { baseline: '2026-09-26T12:00:00Z', sessions: { after: '2026-09-26T13:00:00Z' } };
+  expect(a.seen('meka-studio')).toEqual(seen);
+  expect(b.seen('meka-studio')).toEqual(seen);
+  expect(changes).toBe(1);
+  // An earlier time, the same one, or none at all, changes nothing, and tells nobody.
+  a.markAllSeen('meka-studio', '2026-09-26T11:30:00Z');
+  a.markAllSeen('meka-studio', '2026-09-26T12:00:00Z');
+  a.markAllSeen('meka-studio', 'not a time');
+  expect(a.seen('meka-studio')).toEqual(seen);
+  expect(changes).toBe(1);
+  // Before the list was first read, there is no baseline to rise: this sets it.
+  a.markAllSeen('another', '2026-09-26T12:00:00Z');
+  expect(a.seen('another')).toEqual({ baseline: '2026-09-26T12:00:00Z', sessions: {} });
+});
+
 it('forgets the account’s drafts and seen sessions, keeping this device’s settings', () => {
   const local = storage();
   const store = new BrowserStorage(local);

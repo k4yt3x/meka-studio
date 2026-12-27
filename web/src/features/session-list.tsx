@@ -601,19 +601,25 @@ export function SessionList({
       : grouped
         ? firstGroups.find((group) => group?.error)?.error
         : list.error;
-  // A folded group's heading shows the most urgent state in it, of the sessions read anyway: the
-  // newest, those in groups read even folded, and those this page follows.
+  // The sessions read anyway: the newest, those listed, those in groups read even folded, and
+  // those this page follows. A folded group's heading shows the most urgent state of those in it.
+  const known = new Map([...(firstPage ?? []), ...items].map((item) => [item.id, item]));
+  for (const live of sessions)
+    if (live.session && !live.deleting && !known.has(live.id)) known.set(live.id, live.session);
   const attention = new Map<string, SessionStatus>();
-  if (grouped) {
-    const known = new Map([...(firstPage ?? []), ...items].map((item) => [item.id, item]));
-    for (const live of sessions)
-      if (live.session && !live.deleting && !known.has(live.id)) known.set(live.id, live.session);
-    for (const listed of known.values()) {
-      if (listed.parent_id) continue;
-      const { item, status } = statusOf(listed);
-      const key = groupOf(item);
-      attention.set(key, mostUrgent([attention.get(key) ?? 'read', status]));
-    }
+  // The last change to any of them, which marking all read reads them up to, and whether one is
+  // marked as not read. Meka's times, as a session's own mark goes by.
+  let lastChange: string | undefined;
+  let anyUnread = false;
+  for (const listed of known.values()) {
+    const { item, status, unread } = statusOf(listed);
+    if (lastChange === undefined || Date.parse(item.updated_at) > Date.parse(lastChange))
+      lastChange = item.updated_at;
+    if (item.parent_id) continue;
+    anyUnread ||= unread;
+    if (!grouped) continue;
+    const key = groupOf(item);
+    attention.set(key, mostUrgent([attention.get(key) ?? 'read', status]));
   }
   const hiddenStatus = mostUrgent(hiddenGroups.map((group) => attention.get(group.key) ?? 'read'));
   // A choice is kept only while its session is listed, so the sub-agents of one hidden beneath a
@@ -829,6 +835,11 @@ export function SessionList({
                 : undefined
             }
             onFold={foldEvery}
+            onMarkRead={
+              connection && lastChange && anyUnread
+                ? () => runtime.storage.markAllSeen(connection.id, lastChange)
+                : undefined
+            }
             hidden={
               grouped && hiddenGroups.length > 0
                 ? {

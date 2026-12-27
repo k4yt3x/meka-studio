@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A Workbench button in a session's header hides the workbench, its tabs left open, and shows it.
 - With no tab open, the Workbench button shows the workbench empty, to start a file or a terminal.
 - System title bar, in the desktop app's settings on Windows, has Windows draw the title bar.
+- Mark all as read, in the menu beside Sessions, clears every session's unread mark.
 
 ### Changed
 

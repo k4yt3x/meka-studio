@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import {
   Check,
+  CheckCheck,
   ChevronRight,
   Ellipsis,
   Eye,
@@ -109,12 +110,14 @@ export function SessionGroupHeading({
 
 /**
  * The session list's other actions, behind one button beside New session: search, folding every
- * group or unfolding them, and listing the hidden projects in place of the sessions. While the
- * hidden are not listed, it shows the most urgent state of their sessions that were read.
+ * group or unfolding them, marking every session read, and listing the hidden projects in place
+ * of the sessions. While the hidden are not listed, it shows the most urgent state of their
+ * sessions that were read.
  */
 export function SessionListMenu({
   fold,
   onFold,
+  onMarkRead,
   hidden,
   onSearch,
   takeFocus,
@@ -123,6 +126,8 @@ export function SessionListMenu({
   /** What folding every group would do, where there are groups to fold. */
   fold: 'collapse' | 'expand' | undefined;
   onFold: () => void;
+  /** Marks every session read, where one is marked as not. */
+  onMarkRead: (() => void) | undefined;
   /** The hidden projects, where there are any. */
   hidden:
     | { count: number; shown: boolean; status: SessionStatus; onChange: (shown: boolean) => void }
@@ -185,6 +190,14 @@ export function SessionListMenu({
               {fold === 'collapse' ? 'Collapse all' : 'Expand all'}
             </DropdownMenu.Item>
           )}
+          <DropdownMenu.Item
+            className="menu-item"
+            disabled={!onMarkRead}
+            onSelect={() => onMarkRead?.()}
+          >
+            <CheckCheck size={14} />
+            Mark all as read
+          </DropdownMenu.Item>
           {hidden && (
             <>
               <DropdownMenu.Separator className="menu-separator" />

@@ -690,6 +690,22 @@ export class BrowserStorage {
       sessions: Object.fromEntries(entries),
     });
   }
+  /**
+   * Records every session as viewed at `updatedAt`: the baseline rises to it, and speaks for the
+   * sessions viewed before then, whose entries are let go. Never moves one backward.
+   */
+  markAllSeen(connectionId: string, updatedAt: string) {
+    if (!timestamp(updatedAt)) return;
+    const current = this.seen(connectionId);
+    const baseline =
+      current.baseline === undefined || later(current.baseline, updatedAt)
+        ? updatedAt
+        : current.baseline;
+    const kept = Object.entries(current.sessions).filter(([, viewed]) => later(baseline, viewed));
+    if (baseline === current.baseline && kept.length === Object.keys(current.sessions).length)
+      return;
+    this.saveSeen(connectionId, { baseline, sessions: Object.fromEntries(kept) });
+  }
   /** Sets the baseline once, so sessions from before unread tracking start out read. */
   seenBaseline(connectionId: string, updatedAt: string) {
     const current = this.seen(connectionId);
