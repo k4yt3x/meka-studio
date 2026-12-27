@@ -84,7 +84,7 @@ import { SessionHeading } from './session-heading';
 import { SchedulesPage } from './schedules';
 import { DESKTOP_LAYOUT_QUERY, useMediaQuery } from '../components/media-query';
 import { PanelResizeHandle } from '../components/panel-resize-handle';
-import { CONVERSATION_COLUMN, PANEL_WIDTH, PANELS, type Panel } from '../connections/storage';
+import { PANEL_WIDTH, PANELS, type Panel } from '../connections/storage';
 import {
   LIST_WIDTH,
   MAIN_MIN,
@@ -269,7 +269,7 @@ export function SessionsPage({
   const saved = {
     list: layout.sessionsWidth ?? LIST_WIDTH.default,
     panel: layout.panelWidth ?? PANEL_WIDTH.default,
-    conversation: layout.conversationWidth ?? CONVERSATION_COLUMN.default,
+    conversation: layout.conversationWidth,
   };
   const desired = {
     list: resizing?.side === 'sessions' ? resizing.width : saved.list,
@@ -316,7 +316,8 @@ export function SessionsPage({
     },
     [desktop, keepPanel, hideWorkbench],
   );
-  function commitWidth(side: WorkspaceSide, width: number) {
+  /** Keeps `width` for `side`, or with none, forgets the one kept, for its default. */
+  function commitWidth(side: WorkspaceSide, width: number | undefined) {
     runtime.storage.layout(
       side === 'sessions'
         ? { sessionsWidth: width }
@@ -723,6 +724,7 @@ export function SessionsPage({
               max={columns.list.max}
               onResize={(width) => setResizing({ side: 'sessions', width })}
               onCommit={(width) => commitWidth('sessions', width)}
+              onReset={() => commitWidth('sessions', undefined)}
               onCancel={() => setResizing(undefined)}
             />
           )}
@@ -875,6 +877,7 @@ export function SessionsPage({
                   max={columns.conversation.max}
                   onResize={(width) => setResizing({ side: 'conversation', width })}
                   onCommit={(width) => commitWidth('conversation', width)}
+                  onReset={() => commitWidth('conversation', undefined)}
                   onCancel={() => setResizing(undefined)}
                 />
                 <Workbench place={filesPlace} full={false} shown={shown.wide} onHide={() => {}} />
@@ -893,6 +896,7 @@ export function SessionsPage({
                   max={columns.panel.max}
                   onResize={(width) => setResizing({ side: 'panel', width })}
                   onCommit={(width) => commitWidth('panel', width)}
+                  onReset={() => commitWidth('panel', undefined)}
                   onCancel={() => setResizing(undefined)}
                 />
                 {shownPanel === 'files' ? (

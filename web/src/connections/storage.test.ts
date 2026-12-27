@@ -139,6 +139,13 @@ it('keeps working in memory when storage is unavailable, and says so', () => {
   expect(adapter.saveDraft('meka-studio', 's', 'text')?.text).toBe('text');
 });
 
+it('forgets a width given as none, leaving the others', () => {
+  const adapter = new BrowserStorage(storage());
+  adapter.layout({ sessionsWidth: 200, conversationWidth: 600 });
+  adapter.layout({ conversationWidth: undefined });
+  expect(adapter.getSnapshot().layout).toEqual({ sessionsCollapsed: false, sessionsWidth: 200 });
+});
+
 it('bounds stored panel widths, fonts, widths and offsets', () => {
   const local = storage();
   local.setItem(

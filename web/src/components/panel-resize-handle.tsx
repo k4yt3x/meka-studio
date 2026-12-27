@@ -1,19 +1,10 @@
 import { useRef, useState } from 'react';
-import { CONVERSATION_COLUMN, PANEL_WIDTH } from '../connections/storage';
-import { LIST_WIDTH, type WorkspaceSide } from '../features/workspace-layout';
+import type { WorkspaceSide } from '../features/workspace-layout';
 
 const SIDES = {
-  sessions: { label: 'Resize session list', controls: 'session-list', initial: LIST_WIDTH.default },
-  panel: {
-    label: 'Resize the side panel',
-    controls: 'session-panel',
-    initial: PANEL_WIDTH.default,
-  },
-  conversation: {
-    label: 'Resize the conversation',
-    controls: 'session-main',
-    initial: CONVERSATION_COLUMN.default,
-  },
+  sessions: { label: 'Resize session list', controls: 'session-list' },
+  panel: { label: 'Resize the side panel', controls: 'session-panel' },
+  conversation: { label: 'Resize the conversation', controls: 'session-main' },
 } as const;
 
 export function PanelResizeHandle({
@@ -23,6 +14,7 @@ export function PanelResizeHandle({
   max,
   onResize,
   onCommit,
+  onReset,
   onCancel,
 }: {
   side: WorkspaceSide;
@@ -31,6 +23,8 @@ export function PanelResizeHandle({
   max: number;
   onResize: (width: number) => void;
   onCommit: (width: number) => void;
+  /** A double click: back to the width it has when none was given it. */
+  onReset: () => void;
   onCancel: () => void;
 }) {
   const drag = useRef<{ x: number; width: number; current: number } | null>(null);
@@ -105,7 +99,7 @@ export function PanelResizeHandle({
           onCommit(clamp(width));
         }
       }}
-      onDoubleClick={() => onCommit(clamp(SIDES[side].initial))}
+      onDoubleClick={onReset}
     />
   );
 }

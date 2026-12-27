@@ -10,8 +10,8 @@ export const EDITOR_FONT = { default: 13, min: 8, max: 32 } as const;
 export const FILES_FONT = { default: 13, min: 8, max: 32 } as const;
 /** The side panel's width, in pixels. */
 export const PANEL_WIDTH = { default: 300, min: 280, max: 900 } as const;
-/** The conversation's width beside the terminal, in pixels. */
-export const CONVERSATION_COLUMN = { default: 420, min: 340, max: 4000 } as const;
+/** The conversation's width beside the workbench, once it is given one, in pixels. */
+export const CONVERSATION_COLUMN = { min: 340, max: 4000 } as const;
 /** The side panels, of which one shows at a time. */
 export const PANELS = ['files', 'git', 'context', 'tasks', 'schedules'] as const;
 export type Panel = (typeof PANELS)[number];
@@ -185,7 +185,7 @@ export interface LayoutPreferences {
   sessionsCollapsed: boolean;
   sessionsWidth?: number;
   panelWidth?: number;
-  /** The conversation's width beside the terminal. */
+  /** The conversation's width beside the workbench; with none, the two share their room evenly. */
   conversationWidth?: number;
 }
 /** The server's `updated_at` for each session as last viewed here; see `src/session/unread.ts`. */
@@ -594,7 +594,8 @@ export class BrowserStorage {
   dataSaver(dataSaver: boolean) {
     this.save({ ...this.readSettings(), dataSaver });
   }
-  layout(patch: Partial<LayoutPreferences>) {
+  /** Changes the layout by `patch`. A width given as undefined is forgotten, for its default. */
+  layout(patch: { [Key in keyof LayoutPreferences]?: LayoutPreferences[Key] | undefined }) {
     const settings = this.readSettings();
     this.save({ ...settings, layout: normalizeLayout({ ...settings.layout, ...patch }) });
   }

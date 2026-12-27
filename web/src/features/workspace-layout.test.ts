@@ -113,6 +113,29 @@ describe('workspace layout', () => {
     expect(tiny.conversation.width).toBe(MAIN_MIN);
   });
 
+  it('halves the room between the conversation and the workbench when no width is asked', () => {
+    const even = (width: number, shown: WorkspaceShown) =>
+      workspaceLayout({
+        width,
+        collapsed: false,
+        desired: { ...widths, conversation: undefined },
+        asked: shown,
+        shown,
+      }).conversation.width;
+    // Beside the list alone, then beside a side panel too, as wide as the window makes them.
+    expect(even(1600, { panel: false, wide: true })).toBe((1600 - RAIL_WIDTH - 236) / 2);
+    expect(even(1920, { panel: true, wide: true })).toBe((1920 - RAIL_WIDTH - 236 - 400) / 2);
+    expect(even(1300, { panel: true, wide: true })).toBeLessThan(
+      even(1920, { panel: true, wide: true }),
+    );
+    // A room too small to halve leaves the workbench its least, then the conversation its own.
+    const tight = RAIL_WIDTH + 236 + MAIN_MIN + WIDE_WIDTH.min;
+    expect(even(tight + 10, { panel: false, wide: true })).toBe(MAIN_MIN + 10);
+    expect(even(tight, { panel: false, wide: true })).toBe(MAIN_MIN);
+    // A width asked for stands, whatever the window.
+    expect(layout(1920, { panel: true, wide: true }).conversation.width).toBe(480);
+  });
+
   it('narrows the panel to its least before the conversation', () => {
     const columns = layout(RAIL_WIDTH + SIDEBAR_RAIL_WIDTH + MAIN_MIN + 300, {
       panel: true,

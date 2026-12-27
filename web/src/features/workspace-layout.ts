@@ -20,11 +20,14 @@ export const WIDE_WIDTH = { min: 360 } as const;
 
 export type WorkspaceSide = 'sessions' | 'panel' | 'conversation';
 
-/** The widths asked for: saved, or being dragged. */
+/**
+ * The widths asked for: saved, or being dragged. With none for the conversation, it and the
+ * workbench share their room evenly.
+ */
 export interface WorkspaceWidths {
   list: number;
   panel: number;
-  conversation: number;
+  conversation: number | undefined;
 }
 
 /**
@@ -149,10 +152,11 @@ export function afterOpening(
 /**
  * The workspace's columns at `width`: the session list, or its column of icons where it is
  * collapsed, as asked or for want of room; the conversation; the workbench; the side panel; and
- * the panels' buttons. Where they are tight the workbench narrows first, then the conversation,
- * then the panel, then the list, each to its narrowest. The list collapses where it does not fit
- * beside all that is `asked` for, unless it was shown by hand: beside what is asked for, not what
- * shows, so that it does not come back as the window narrows and one of them goes.
+ * the panels' buttons. The conversation takes the width asked for it, or half the room it shares
+ * with the workbench, which takes the rest. Where they are tight the workbench narrows first, then
+ * the conversation, then the panel, then the list, each to its narrowest. The list collapses where
+ * it does not fit beside all that is `asked` for, unless it was shown by hand: beside what is asked
+ * for, not what shows, so that it does not come back as the window narrows and one of them goes.
  */
 export function workspaceLayout({
   width,
@@ -188,7 +192,8 @@ export function workspaceLayout({
   );
   const panelSpace = shown.panel ? panel : 0;
   const conversationMax = Math.max(MAIN_MIN, room - panelSpace - WIDE_WIDTH.min);
-  const conversation = Math.min(Math.max(MAIN_MIN, desired.conversation), conversationMax);
+  const even = Math.floor((room - panelSpace) / 2);
+  const conversation = Math.min(Math.max(MAIN_MIN, desired.conversation ?? even), conversationMax);
   const beside = shown.wide ? conversation + WIDE_WIDTH.min : MAIN_MIN;
   return {
     listCollapsed,
