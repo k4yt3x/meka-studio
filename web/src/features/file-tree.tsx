@@ -7,6 +7,7 @@ import {
   type DragEvent,
   type KeyboardEvent,
   type ReactNode,
+  type SyntheticEvent,
 } from 'react';
 import * as ContextMenu from '@radix-ui/react-context-menu';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
@@ -25,6 +26,15 @@ import { LETTERS, markWords, type GitMark } from '../files/git';
 import { formatSize, within } from '../files/paths';
 
 type EntryRow = Extract<Row, { kind: 'entry' }>;
+
+/**
+ * Whether `event` happened inside the element handling it. React hands an event up through
+ * whatever rendered its target, so a row, and the tree, are handed what is pressed or typed in a
+ * row's menu, which is drawn outside both and is the menu's alone.
+ */
+function inside(event: SyntheticEvent) {
+  return event.target instanceof Node && event.currentTarget.contains(event.target);
+}
 
 /** How a click or key chooses: alone, added to or taken from what is chosen, or a range. */
 export interface Choosing {
@@ -193,7 +203,7 @@ export function FileTree({
   });
   const typed = useRef({ text: '', at: 0 });
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if ((event.target as HTMLElement).closest('input')) return;
+    if (!inside(event) || (event.target as HTMLElement).closest('input')) return;
     const index = entries.findIndex((row) => row.path === current);
     const row = entries[index];
     const mod = event.ctrlKey || event.metaKey;
@@ -349,9 +359,11 @@ export function FileTree({
           onKeyDown={onKeyDown}
           onClick={(event) => {
             // A click beside the entries lets go of what is chosen.
-            if (!(event.target as HTMLElement).closest('[role="treeitem"]')) onClear();
+            if (inside(event) && !(event.target as HTMLElement).closest('[role="treeitem"]'))
+              onClear();
           }}
           onContextMenu={(event) => {
+            if (!inside(event)) return;
             const path = (event.target as HTMLElement).closest<HTMLElement>('[data-path]')?.dataset
               .path;
             if (!path) {
@@ -494,6 +506,7 @@ export function FileTree({
                   if (row.path !== current) onFocus(row.path);
                 }}
                 onPointerDown={(event) => {
+                  if (!inside(event)) return;
                   pointer.current = event.pointerType;
                   longPressed.current = false;
                   release();
@@ -517,7 +530,8 @@ export function FileTree({
                 onPointerUp={release}
                 onPointerCancel={release}
                 onClick={(event) => {
-                  if ((event.target as HTMLElement).closest('.file-tree-more')) return;
+                  if (!inside(event) || (event.target as HTMLElement).closest('.file-tree-more'))
+                    return;
                   onFocus(row.path);
                   // The long press it ends has chosen it already.
                   if (longPressed.current) {
@@ -540,6 +554,7 @@ export function FileTree({
                 }}
                 onDoubleClick={(event) => {
                   if (
+                    inside(event) &&
                     pointer.current !== 'touch' &&
                     !row.folder &&
                     !event.ctrlKey &&

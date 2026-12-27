@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In the desktop app on Windows, the window's buttons work while a dialog is open.
 - Narrowing the window no longer brings the sidebar back when the workbench or a side panel hides.
 - The conversation has the same margin at each side, where it had more at the right.
+- In Files, an item of a file's … menu, such as Mention in message, no longer opens the file too.
+- Arrow keys and Enter in a file's … menu in Files act on the menu, no longer on the tree.
 
 ## [0.52.0] - 2026-12-24
 
