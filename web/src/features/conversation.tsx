@@ -2320,6 +2320,7 @@ function Composer({
       }
       attachments={{
         value: images,
+        session: state.id,
         disabled: !canWrite || Boolean(state.session?.parent_id) || pending || state.deleting,
         onChange: setImages,
       }}

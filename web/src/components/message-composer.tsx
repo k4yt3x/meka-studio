@@ -18,6 +18,7 @@ import { useReadingFontSize } from './reading-context';
 import { InputResizeHandle } from './input-resize-handle';
 import { MEKA_IMAGE_BYTES, shrinkFile } from './image-shrink';
 import { imageAccept, imageFiles, isAcceptedImage, pastedFiles } from './image-input';
+import { AttachmentThumbnail } from './image-attachment';
 import { droppedPaths, dropsAsAddresses } from './dropped-paths';
 import { mentionPath, useWorkspace } from './workspace';
 import { useDesktopApp, useRuntime } from '../connections/context';
@@ -73,6 +74,8 @@ export function MessageComposer({
   project?: ReactNode;
   attachments: {
     value: ComposerOptions['images'];
+    /** The session whose history holds the images named by their hashes, where there is one. */
+    session?: string | undefined;
     disabled: boolean;
     onChange: (update: (images: ComposerOptions['images']) => ComposerOptions['images']) => void;
   };
@@ -351,12 +354,15 @@ export function MessageComposer({
             />
           </div>
           {attachments.value.length > 0 && (
-            <div className="attachment-chips">
+            <div className="composer-attachments">
               {attachments.value.map((file, index) => (
-                <span className="tag" key={index}>
-                  {file.name}
+                <span className="composer-attachment" key={index}>
+                  <AttachmentThumbnail image={file} sessionId={attachments.session} />
                   <button
+                    type="button"
+                    className="composer-attachment-remove"
                     aria-label={`Remove ${file.name}`}
+                    title="Remove"
                     disabled={attachments.disabled}
                     onClick={() =>
                       attachments.onChange((images) => images.filter((image) => image !== file))

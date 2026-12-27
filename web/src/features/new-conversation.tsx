@@ -21,10 +21,19 @@ import type { NewSessionSettings } from './use-new-conversation';
 import { WorkingDirectoryPicker } from './working-directory-picker';
 import { ProjectField, ProjectSelect } from './project-select';
 import { useProjects } from './projects-query';
-import { useMentions } from '../components/workspace';
+import { focusMessage, useMentions } from '../components/workspace';
+import { ImageViewerProvider } from '../components/image-attachment';
 
 const subscribeToNothing = () => () => {};
+/** A new conversation, with what opens the images attached to its message in full. */
 export function NewConversation() {
+  return (
+    <ImageViewerProvider onReturnFocus={focusMessage}>
+      <NewConversationPage />
+    </ImageViewerProvider>
+  );
+}
+function NewConversationPage() {
   const { controller, connection, info } = useConnection();
   const { storage } = useRuntime();
   const { newConversation: creation, setMobileSessionsOpen } = useSessionNavigation();

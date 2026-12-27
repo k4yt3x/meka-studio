@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The sidebar and a side panel both stay open wherever they fit with everything at its narrowest.
 - Where the workbench and a side panel do not both fit, opening one closes the other.
 - Running and All head the Tasks panel in its first row, as Changes and History head Git's.
+- An image attached to a message shows as a thumbnail, which opens it in full.
 
 ### Removed
 

@@ -5200,17 +5200,77 @@ select option:where(:not([data-surface^='monaco'] *)) {
     display: none;
   }
 }
-.attachment-chips {
+/* The images attached to the message being written, small: each opens in full, and the cross at
+   its corner takes it off. One there is no picture of shows its name in the picture's place. */
+.composer-attachments {
+  --thumbnail-size: 56px;
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
-  padding: 0 var(--user-message-padding) 7px;
+  gap: 10px;
+  /* Room above for the crosses, which stand out of the corners. */
+  padding: 7px var(--user-message-padding) 9px;
 }
-.attachment-chips button {
-  border: 0;
-  background: none;
-  color: inherit;
-  padding: 2px;
+.composer-attachment {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+.attachment-thumbnail,
+.attachment-thumbnail-name {
+  height: var(--thumbnail-size);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.attachment-thumbnail {
+  width: var(--thumbnail-size);
+  padding: 0;
+  overflow: hidden;
+}
+button.attachment-thumbnail:enabled {
+  cursor: zoom-in;
+}
+.attachment-thumbnail img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.attachment-thumbnail-name {
+  max-width: 180px;
+  padding: 0 10px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.67rem;
+  line-height: calc(var(--thumbnail-size) - 2px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-attachment-remove {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--muted);
+}
+.composer-attachment-remove:enabled:hover {
+  color: var(--text);
+}
+@media (pointer: coarse) {
+  /* Larger under a finger. */
+  .composer-attachment-remove {
+    top: -9px;
+    right: -9px;
+    width: 24px;
+    height: 24px;
+  }
 }
 /* A running turn's notice, on one line where it arrived. */
 .turn-notice {

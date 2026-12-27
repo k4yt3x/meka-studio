@@ -31,19 +31,22 @@ export interface MediaImage {
 export function MediaDialog({
   image,
   kind,
+  name,
   status,
   download,
   ...props
 }: {
   image?: MediaImage | undefined;
   kind: 'diagram' | 'image';
+  /** What heads the dialog in place of its kind: the name of an image that has one. */
+  name?: string | undefined;
   status?: string;
   download?: string | undefined;
 } & Pick<ComponentProps<typeof Dialog>, 'open' | 'onOpenChange' | 'onCloseAutoFocus'>) {
   return (
     <Dialog
       {...props}
-      title={kind === 'diagram' ? 'Diagram' : 'Image'}
+      title={name ?? (kind === 'diagram' ? 'Diagram' : 'Image')}
       className="media-dialog"
       onOpenAutoFocus={(event) => {
         const canvas =
