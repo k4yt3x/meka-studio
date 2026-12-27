@@ -59,6 +59,8 @@
   --bar-height: 32px;
   /* The row the page draws across the top as the desktop app's title bar, where it does. */
   --frame-height: 0px;
+  /* How far over an input's top edge its resize handle reaches. */
+  --input-handle-reach: 6px;
   --viewport-height: 100dvh;
   /* How far down the page the visible part starts, where Safari slides it under the keyboard. */
   --viewport-top: 0px;
@@ -3268,7 +3270,7 @@ progress:where(:not([data-surface^='monaco'] *))::-moz-progress-bar {
   margin: 0;
 }
 .new-conversation .composer-area {
-  padding-top: var(--new-session-gap);
+  --composer-above: var(--new-session-gap);
 }
 /* The new session's input stands in the middle of the page, a card however narrow the page. */
 .new-conversation .conversation-width {
@@ -4168,9 +4170,11 @@ progress:where(:not([data-surface^='monaco'] *))::-moz-progress-bar {
   );
   padding: 0 max(var(--conversation-gutter), var(--user-message-inset));
 }
+/* The last message has room under it before an input that floats. One resting on the bottom is
+   the line that message ends at, as the next message's edge is for the others. */
 .conversation-history > .conversation-width {
   padding-top: 24px;
-  padding-bottom: 25px;
+  padding-bottom: calc(25px * var(--card-floats));
 }
 .conversation-history:has(> .conversation-width > .empty:only-child) {
   display: flex;
@@ -4921,18 +4925,21 @@ summary.compaction-rule:hover::after {
   opacity: 1;
 }
 .composer-area {
+  --composer-above: 18px;
   --composer-below: 24px;
   position: relative;
-  padding-top: 18px;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
   background: var(--bg);
 }
-/* The agent's open checklist, just above the input and as wide as it. */
+/* An input that floats has room over and under it. One resting on the bottom keeps over it only
+   what its resize handle reaches into, which the area would cut off. */
 .composer-area > .conversation-width {
+  padding-top: max(var(--input-handle-reach), calc(var(--composer-above) * var(--card-floats)));
   padding-bottom: calc(var(--composer-below) * var(--card-floats));
 }
+/* The agent's open checklist, just above the input and as wide as it. */
 .checklist-strip {
   margin: 0 calc(-1 * var(--user-message-inset)) 8px;
   border: 1px solid var(--border);
@@ -5021,12 +5028,12 @@ summary.compaction-rule:hover::after {
    can be grabbed. */
 .input-resize-handle {
   position: absolute;
-  top: -6px;
+  top: calc(-1 * var(--input-handle-reach));
   left: 50%;
   transform: translateX(-50%);
   width: 48px;
   height: 20px;
-  padding-top: 11px;
+  padding-top: calc(var(--input-handle-reach) + 5px);
   display: flex;
   align-items: flex-start;
   justify-content: center;
