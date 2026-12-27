@@ -6,7 +6,9 @@
 //! lifecycle and approval prompts, and keeps each session's title and parent from the records it
 //! also carries. A device watching a session (its event stream open through Meka Studio) is not
 //! notified of that session, and a device with a page in front is not notified of turns ending,
-//! which that page tells of itself. Sub-agents' turns and compactions notify nobody.
+//! which that page tells of itself. Sub-agents' turns and compactions notify nobody, and neither
+//! does a turn that finishes while background tasks of its session run: its work goes on, and the
+//! turn their report opens is the one notified of. A turn that fails notifies whatever runs.
 //!
 //! Every push shows a notification: iOS cancels a subscription whose pushes show nothing.
 //!
@@ -380,7 +382,7 @@ impl Push {
     }
 
     /// Takes in `frame`, notifying of it if it is `news`.
-    async fn event(&self, frame: &Frame, news: bool) {
+    pub(crate) async fn event(&self, frame: &Frame, news: bool) {
         // With notifications off, the feed is followed for what it says of sessions alone.
         let news = news && self.notifies();
         let Ok(data) = serde_json::from_str::<serde_json::Value>(&frame.data) else {
@@ -428,6 +430,9 @@ impl Push {
                 } else {
                     PushKind::Failed
                 };
+                if kind == PushKind::Finished && self.tasks_run(&session).await {
+                    return;
+                }
                 let message = Message {
                     kind,
                     session: Some(session.clone()),
@@ -504,6 +509,44 @@ impl Push {
         Some(SessionInfo { title, parent })
     }
 
+    /// Whether Meka lists background tasks of `session` as running. Unable to tell, it says none
+    /// does, so the turn's end is notified of: a notification to spare is a smaller miss than one
+    /// missing.
+    async fn tasks_run(&self, session: &str) -> bool {
+        match self.running_tasks(session).await {
+            Ok(running) => running > 0,
+            Err(error) => {
+                tracing::warn!(
+                    "Meka did not list a session's running tasks, so its turn is notified of: {error:#}"
+                );
+                false
+            }
+        }
+    }
+
+    /// How many background tasks of `session` Meka lists as running.
+    async fn running_tasks(&self, session: &str) -> anyhow::Result<usize> {
+        let mut url = self.meka.url("/v1/tasks")?;
+        url.query_pairs_mut()
+            .append_pair("session", session)
+            .append_pair("status", "running");
+        let list: serde_json::Value = self
+            .meka
+            .client()
+            .get(url)
+            .bearer_auth(self.meka.token())
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        let tasks = list
+            .get("tasks")
+            .and_then(serde_json::Value::as_array)
+            .ok_or_else(|| anyhow::anyhow!("Meka's answer lists no tasks"))?;
+        Ok(tasks.len())
+    }
+
     /// How many approvals wait across Meka's sessions, for the badge.
     async fn waiting_approvals(&self) -> Option<u64> {
         let mut url = self.meka.url("/v1/sessions").ok()?;
@@ -562,10 +605,10 @@ fn topic(session: &str) -> String {
 
 /// An event of Meka's feed.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
-struct Frame {
-    id: Option<String>,
-    event: String,
-    data: String,
+pub(crate) struct Frame {
+    pub(crate) id: Option<String>,
+    pub(crate) event: String,
+    pub(crate) data: String,
 }
 
 /// Splits an event stream into its frames as it arrives.

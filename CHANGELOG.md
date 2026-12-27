@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In-app notifications stand under the first row, clear of the side panels' buttons, evenly spaced.
 - The conversation and the workbench share their room evenly until their divider is dragged.
 - Double-clicking the workbench's divider goes back to the even split, no longer to 420 pixels.
+- Notifications and the completion sound wait until a session's background tasks have finished.
 
 ### Removed
 

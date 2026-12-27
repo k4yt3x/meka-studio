@@ -14,6 +14,8 @@ afterEach(() => {
   for (const controller of controllers) controller.dispose();
   controllers.length = 0;
 });
+/** Lets Meka answer what a turn's end asks it before the end is told of. */
+const settled = () => new Promise<void>((resolve) => setTimeout(resolve));
 const options = (mode = 'steer'): ComposerOptions => ({
   images: [],
   skill: '',
@@ -100,6 +102,7 @@ async function fixture(open = true) {
       if (!found) throw new ApiError(404, { type: 'https://meka.bot/errors/not-found' });
       return structuredClone(found) as T;
     }
+    if (path === '/v1/tasks') return { tasks: [] } as T;
     return structuredClone(
       path.endsWith('/history') ? history.page(query) : path.endsWith('/inbox') ? inbox : session,
     ) as T;
@@ -168,6 +171,7 @@ it('notifies once when the feed finishes before admission reaches the client', a
   await f.feed.event('turn.finished');
   await f.admit();
   expect(await sending).toBe(true);
+  await settled();
   expect(completed).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ turnId: 'turn', outcome: 'completed' }),
   );
@@ -180,6 +184,7 @@ it('notifies once for an owned turn despite a repeated terminal', async () => {
   await f.start();
   await f.feed.event('turn.finished');
   await f.feed.event('turn.finished');
+  await settled();
   expect(completed).toHaveBeenCalledTimes(1);
 });
 

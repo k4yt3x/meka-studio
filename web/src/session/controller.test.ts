@@ -17,6 +17,19 @@ afterEach(() => {
   controllers.length = 0;
   vi.useRealTimers();
 });
+type ListedTask = Pick<Schema['BackgroundTaskView'], 'session_id' | 'status'>;
+/** `GET /v1/tasks` as Meka answers it: those of `tasks` of the session and in the status asked. */
+function listed(tasks: readonly ListedTask[], query: Query = {}) {
+  return {
+    tasks: tasks.filter(
+      (task) =>
+        (query.session === undefined || task.session_id === query.session) &&
+        (query.status === undefined || task.status === query.status),
+    ),
+  };
+}
+/** Lets Meka answer what a turn's end asks it before the end is told of, with the clock real. */
+const settled = () => new Promise<void>((resolve) => setTimeout(resolve));
 async function fixture(
   canWrite = true,
   updatedAt = '2026-09-17T00:00:00Z',
@@ -49,10 +62,17 @@ async function fixture(
   const history = new FakeHistory();
   const api = new ApiClient('https://example.org');
   const inbox: Schema['InboxListResponse'] = { session_id: 's', items: [] };
+  const tasks: ListedTask[] = [];
   vi.spyOn(api, 'get').mockImplementation(
     async <T>(path: string, query?: Query) =>
       structuredClone(
-        path.endsWith('/history') ? history.page(query) : path.endsWith('/inbox') ? inbox : session,
+        path === '/v1/tasks'
+          ? listed(tasks, query)
+          : path.endsWith('/history')
+            ? history.page(query)
+            : path.endsWith('/inbox')
+              ? inbox
+              : session,
       ) as T,
   );
   let writer: ReadableStreamDefaultController<Uint8Array>;
@@ -86,6 +106,7 @@ async function fixture(
     session,
     history,
     inbox,
+    tasks,
     invalidated,
     closeFeed: () => writer.close(),
     state: () => controller.getSnapshot()[0]!,
@@ -461,6 +482,7 @@ it('notifies once for an observed live turn, but never for historical replay or 
   });
   await f.event('turn.finished', { turn_id: 'live' });
   await f.event('turn.finished', { turn_id: 'live' });
+  await settled();
   expect(completed).toHaveBeenCalledExactlyOnceWith({
     sessionId: 's',
     turnId: 'live',
@@ -469,7 +491,53 @@ it('notifies once for an observed live turn, but never for historical replay or 
   });
   await f.event('turn.started', { turn_id: 'cancel', resumed: true });
   await f.event('turn.canceled', { turn_id: 'cancel' });
+  await settled();
   expect(completed).toHaveBeenCalledTimes(1);
+});
+
+it('tells of a turn ending well only while no background task of its session runs', async () => {
+  const f = await fixture();
+  const completed = vi.fn();
+  f.controller.onCompletion(completed);
+  const told = () => completed.mock.calls.map(([completion]) => completion.turnId);
+  const turn = async (turn_id: string, end: 'turn.finished' | 'turn.failed') => {
+    const started_at = new Date(Date.now() + 1000).toISOString();
+    await f.event('turn.started', { turn_id, started_at });
+    await f.event(end, { turn_id });
+    await settled();
+  };
+  // Another session's task holds nothing back, and neither does one of this session that ended.
+  f.tasks.push(
+    { session_id: 'other', status: 'running' },
+    { session_id: 's', status: 'completed' },
+  );
+  await turn('alone', 'turn.finished');
+  expect(told()).toEqual(['alone']);
+  f.tasks.push({ session_id: 's', status: 'running' });
+  await turn('starts', 'turn.finished');
+  expect(told()).toEqual(['alone']);
+  // A failure is told of whatever runs.
+  await turn('fails', 'turn.failed');
+  expect(told()).toEqual(['alone', 'fails']);
+  // The turn the task's report opens ends with none running.
+  f.tasks.pop();
+  await turn('reports', 'turn.finished');
+  expect(told()).toEqual(['alone', 'fails', 'reports']);
+});
+
+it('tells of a turn ending well when Meka cannot say what runs', async () => {
+  const f = await fixture();
+  const completed = vi.fn();
+  f.controller.onCompletion(completed);
+  const get = vi.mocked(f.api.get).getMockImplementation()!;
+  vi.mocked(f.api.get).mockImplementation(async <T>(path: string, query?: Query) => {
+    if (path === '/v1/tasks') throw new ApiError(500, { type: 'about:blank' });
+    return (await get(path, query)) as T;
+  });
+  await f.event('turn.started', { turn_id: 'live', resumed: true });
+  await f.event('turn.finished', { turn_id: 'live' });
+  await settled();
+  expect(completed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ turnId: 'live' }));
 });
 
 it.each(['2020-01-01T12:00:00Z', '2030-01-01T12:00:00Z'])(
@@ -484,12 +552,14 @@ it.each(['2020-01-01T12:00:00Z', '2030-01-01T12:00:00Z'])(
       started_at: new Date(serverTime - 1000).toISOString(),
     });
     await f.event('turn.finished', { turn_id: 'old' });
+    await settled();
     expect(completed).not.toHaveBeenCalled();
     await f.event('turn.started', {
       turn_id: 'fresh',
       started_at: new Date(serverTime + 1000).toISOString(),
     });
     await f.event('turn.finished', { turn_id: 'fresh' });
+    await settled();
     expect(completed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ turnId: 'fresh' }));
   },
 );
@@ -529,6 +599,7 @@ it('follows a compaction turn without notifying', async () => {
   await vi.waitFor(() => expect(f.state()).toMatchObject({ running: false, compacting: false }));
   await f.event('turn.started', { turn_id: 'joined', source: 'compaction', resumed: true });
   await f.event('turn.failed', { turn_id: 'joined' });
+  await settled();
   expect(completed).not.toHaveBeenCalled();
 });
 
@@ -3566,8 +3637,14 @@ it('opens with fewer messages on a device saving data', async () => {
   expect(state().saved?.earlier).toBe(true);
 });
 
-/** A controller following the server feed, with a session `open` here on its own feed too. */
-async function serverFixture(records: Record<string, Partial<Schema['SessionResponse']>>) {
+/**
+ * A controller following the server feed, with a session `open` here on its own feed too, and
+ * `tasks` the background tasks Meka lists.
+ */
+async function serverFixture(
+  records: Record<string, Partial<Schema['SessionResponse']>>,
+  tasks: readonly ListedTask[] = [],
+) {
   vi.useFakeTimers();
   const api = new ApiClient('https://example.org');
   const writers: Record<string, ReadableStreamDefaultController<Uint8Array>> = {};
@@ -3579,7 +3656,8 @@ async function serverFixture(records: Record<string, Partial<Schema['SessionResp
     });
     return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } });
   });
-  const get = vi.spyOn(api, 'get').mockImplementation(async <T>(path: string) => {
+  const get = vi.spyOn(api, 'get').mockImplementation(async <T>(path: string, query?: Query) => {
+    if (path === '/v1/tasks') return listed(tasks, query) as T;
     if (path.endsWith('/history')) return { session_id: 'open', position: 0, items: [] } as T;
     if (path.endsWith('/inbox')) return { session_id: 'open', items: [] } as T;
     const id = path.split('/').pop()!;
@@ -3630,6 +3708,22 @@ it('alerts of a turn ending in any root session the server feed tells of, once',
     { sessionId: 'fresh', turnId: 't5', outcome: 'completed', title: 'From its first message' },
   ]);
   expect(f.get).not.toHaveBeenCalledWith('/v1/sessions/named', undefined, expect.anything());
+});
+
+it('tells of no turn the server feed says ended well while tasks of its session run', async () => {
+  const f = await serverFixture({}, [{ session_id: 'working', status: 'running' }]);
+  await vi.advanceTimersByTimeAsync(2000);
+  await f.event('session.updated', { id: 'working', title: 'Working' });
+  await f.event('session.updated', { id: 'resting', title: 'Resting' });
+  await f.event('turn.finished', { session_id: 'working', turn_id: 't1' });
+  await f.event('turn.failed', { session_id: 'working', turn_id: 't2' });
+  await f.event('turn.finished', { session_id: 'resting', turn_id: 't3' });
+  expect(
+    f.completed.mock.calls.map(([completion]) => [completion.sessionId, completion.turnId]),
+  ).toEqual([
+    ['working', 't2'],
+    ['resting', 't3'],
+  ]);
 });
 
 it('leaves a session whose own feed is open to that feed', async () => {

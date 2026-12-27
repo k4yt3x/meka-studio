@@ -34,6 +34,12 @@ const PASSWORD: &str = "correct horse battery";
 const SPOKEN_SESSION: &str = "0b0e7c1e-5a52-4c3e-9f10-1d6f3f1c2a77";
 /// A sub-agent of it, whose history is the prompt it was given.
 const PROMPTED_SESSION: &str = "5d0a4c8e-2b7f-4e1a-8c39-6f2e9b0d4a13";
+/// A session with a background task running, and one that ended.
+const WORKING_SESSION: &str = "8c1d2e3f-4a5b-4c6d-9e7f-0a1b2c3d4e5f";
+/// A session whose background task ended.
+const RESTING_SESSION: &str = "1f2e3d4c-5b6a-4978-8a9b-c0d1e2f3a4b5";
+/// A session whose background tasks the stand-in Meka fails to list.
+const UNLISTED_SESSION: &str = "6a7b8c9d-0e1f-4a2b-b3c4-d5e6f7a8b9c0";
 
 /// What the stand-in Meka saw of the last request to `/v1/echo`.
 #[derive(Debug, Default, Clone)]
@@ -190,6 +196,29 @@ async fn stand_in_meka() -> (SocketAddr, Arc<Mutex<Seen>>) {
                     Json(answer).into_response()
                 },
             ),
+        )
+        // Background tasks, by the session and the status asked for, as Meka lists them.
+        .route(
+            "/v1/tasks",
+            get(|Query(asked): Query<HashMap<String, String>>| async move {
+                let session = asked.get("session").map(String::as_str);
+                if session == Some(UNLISTED_SESSION) {
+                    return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                }
+                let tasks: Vec<_> = [
+                    (WORKING_SESSION, "running"),
+                    (WORKING_SESSION, "completed"),
+                    (RESTING_SESSION, "completed"),
+                ]
+                .into_iter()
+                .filter(|(of, status)| {
+                    session.is_none_or(|session| session == *of)
+                        && asked.get("status").is_none_or(|asked| asked == status)
+                })
+                .map(|(of, status)| serde_json::json!({"session_id": of, "status": status}))
+                .collect();
+                Json(serde_json::json!({ "tasks": tasks })).into_response()
+            }),
         )
         // Anything else answers with the path and query it came to, as written.
         .fallback(|uri: axum::http::Uri, body: Body| async move {
@@ -1965,4 +1994,57 @@ async fn the_desktop_window_stays_signed_in_however_long_it_goes_unused() {
     )
     .await;
     assert_eq!(session.status(), StatusCode::OK);
+}
+
+/// Has `app` take in an event of Meka's feed as news.
+async fn hear(app: &App, event: &str, data: serde_json::Value) {
+    let frame = crate::push::Frame {
+        id: None,
+        event: event.to_owned(),
+        data: data.to_string(),
+    };
+    app.push.event(&frame, true).await;
+}
+
+#[tokio::test]
+async fn a_turn_finishing_while_tasks_of_its_session_run_notifies_nobody() {
+    let host = Arc::new(StandInHost::default());
+    let (app, _router, _cookie, _dir) =
+        desktop_studio(Store::in_memory().unwrap(), Arc::clone(&host)).await;
+    let told = || -> Vec<(String, String)> {
+        host.shown
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|shown| (shown.title.clone(), shown.body.clone()))
+            .collect()
+    };
+    let of = |title: &str, body: &str| (title.to_owned(), body.to_owned());
+    for (id, title) in [
+        (WORKING_SESSION, "Working"),
+        (RESTING_SESSION, "Resting"),
+        (UNLISTED_SESSION, "Unlisted"),
+    ] {
+        hear(
+            &app,
+            "session.updated",
+            serde_json::json!({"id": id, "title": title}),
+        )
+        .await;
+    }
+    let ended =
+        |session: &str, turn: &str| serde_json::json!({"session_id": session, "turn_id": turn});
+    hear(&app, "turn.finished", ended(WORKING_SESSION, "t1")).await;
+    assert_eq!(told(), [], "its work goes on");
+    // A failure is told of whatever runs.
+    hear(&app, "turn.failed", ended(WORKING_SESSION, "t2")).await;
+    assert_eq!(told(), [of("Working", "Failed.")]);
+    // A task that ended holds nothing back, and neither does a list Meka cannot give.
+    hear(&app, "turn.finished", ended(RESTING_SESSION, "t3")).await;
+    hear(&app, "turn.finished", ended(UNLISTED_SESSION, "t4")).await;
+    assert_eq!(told(), [
+        of("Working", "Failed."),
+        of("Resting", "Finished."),
+        of("Unlisted", "Finished."),
+    ]);
 }

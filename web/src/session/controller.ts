@@ -591,15 +591,41 @@ export class SessionController {
         );
     if (!known || known.parent || alerted() || this.entries.get(sessionId)?.state.deleting) return;
     limit(this.serverAlerted.add(turnId));
-    this.emit({ sessionId, turnId, outcome, title: known.title.trim() || 'New conversation' });
+    void this.announce({
+      sessionId,
+      turnId,
+      outcome,
+      title: known.title.trim() || 'New conversation',
+    });
   }
-  private emit(completion: TurnCompletion) {
+  /**
+   * Tells of a turn's end, unless it ended well while background tasks of its session run: its
+   * work goes on, and the turn their report opens is the one told of. A failure is told of
+   * whatever runs, as the session list shows one over its tasks.
+   */
+  private async announce(completion: TurnCompletion) {
+    if (completion.outcome === 'completed' && (await this.tasksRun(completion.sessionId))) return;
+    if (this.disposed) return;
     for (const listener of this.completionListeners) {
       try {
         listener(completion);
       } catch {
         // A presentation failure must not interrupt the turn's state or reconciliation.
       }
+    }
+  }
+  /** Whether Meka lists background tasks of the session as running. */
+  private async tasksRun(sessionId: string) {
+    try {
+      const read = await this.api.get<Schema['BackgroundTasksResponse']>(
+        '/v1/tasks',
+        { session: sessionId, status: 'running' },
+        this.lifetime.signal,
+      );
+      return read.tasks.length > 0;
+    } catch {
+      // Unable to tell, the end is told of: an alert to spare is a smaller miss than one missing.
+      return false;
     }
   }
   constructor(
@@ -1599,7 +1625,7 @@ export class SessionController {
       entry.notifiedTurns.add(turnId);
       if (entry.notifiedTurns.size > 50)
         entry.notifiedTurns.delete(entry.notifiedTurns.values().next().value!);
-      this.emit({
+      void this.announce({
         sessionId: state.id,
         turnId,
         outcome,

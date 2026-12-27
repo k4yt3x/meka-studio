@@ -72,6 +72,8 @@ Completion alerts are configured under **Settings → Notifications**, with a **
 - **In-app notifications** are enabled by default. When a different conversation finishes or fails, wherever its turn was started, a toast shows its title and opens it when clicked. It stands at the top right of what the page shows: in a session under the first row and beside the panels' buttons, on another page under its title, and on a phone under the header, in the middle. Toasts dismiss after six seconds, pausing while hovered or keyboard-focused.
 - **Completion sound**, on unless turned off, plays a short chime when a turn finishes in any conversation, the one you're viewing included, whether Meka Studio is focused or not. A push notification that arrives as well plays the operating system's sound too. Audio may require a click or key press after reloading the app.
 
+A turn that finishes while a background task or sub-agent it started still runs alerts in none of these ways, nor by the desktop app's system notifications: the session's work goes on, as its violet hourglass in the sidebar shows, and the turn that takes in the task's result alerts when it ends with nothing left running. A turn that fails alerts whatever runs. A task you cancel reports to no turn of its own, so no alert follows it.
+
 In a session created since Meka Studio 0.20.0, an approval the turn asks for while nobody is watching waits for you to come back, for up to 30 minutes, rather than being refused.
 
 ## Files
