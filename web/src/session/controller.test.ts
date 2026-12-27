@@ -638,12 +638,58 @@ it('reads a running sub-agent’s feed without attending, and lets it go when th
   expect(f.api.stream).toHaveBeenCalledTimes(1);
 });
 
-it('lets a running sub-agent’s feed go once nothing shows it', async () => {
+it('lets a running sub-agent’s feed go once nothing shows it, leaving its record to say whether it runs', async () => {
   const f = await fixture(true, undefined, { parent_id: 'parent', turn_in_flight: true });
   await f.event('turn.started', { turn_id: 'run', source: 'parent', parent_id: 'parent' });
   f.controller.select(undefined);
   expect(f.state().feed).toBe('closed');
-  expect(f.state().running).toBe(true);
+  expect(f.state().running).toBe(false);
+});
+
+it('shows a sub-agent left while it ran as ended, then from its history, once its run is over', async () => {
+  const f = await fixture(true, undefined, { parent_id: 'parent', turn_in_flight: true });
+  await f.event('turn.started', { turn_id: 'run', source: 'parent', parent_id: 'parent' });
+  await f.event('assistant_text.delta', { turn_id: 'run', text: 'Next.' });
+  await f.event('tool_call.executing', { turn_id: 'run', id: 'call', name: 'ls', input: {} });
+  f.controller.select(undefined);
+  // The run ends with nobody following it.
+  f.session.turn_in_flight = false;
+  f.history.sayAll([
+    {
+      role: 'assistant',
+      content: [
+        { type: 'text', text: 'Next.' },
+        { type: 'tool_use', id: 'call', name: 'ls', input: {} },
+      ],
+      turn_id: 'run',
+    },
+    {
+      role: 'user',
+      content: [{ type: 'tool_result', tool_use_id: 'call', is_error: false, content: [] }],
+      turn_id: 'run',
+    },
+    { role: 'assistant', content: [{ type: 'text', text: 'Done.' }], turn_id: 'run' },
+  ]);
+  const get = vi.mocked(f.api.get).getMockImplementation()!;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  vi.mocked(f.api.get).mockImplementation(async <T>(path: string, query?: Query) => {
+    if (path.endsWith('/history')) await held;
+    return (await get(path, query)) as T;
+  });
+  f.controller.select('s');
+  await vi.waitFor(() => expect(f.state().feed).toBe('unavailable'));
+  // Its record says the run is over, so what was left showing has ended.
+  expect(f.state().running).toBe(false);
+  expect(f.state().blocks).toEqual([
+    { kind: 'text', text: 'Next.', ended: true },
+    { kind: 'tool', id: 'call', ended: true },
+  ]);
+  expect(f.state().tools.call?.state).toBe('ended');
+  release();
+  await vi.waitFor(() => expect(f.state().saved?.messages).toEqual(f.history.messages()));
+  expect(f.state()).toMatchObject({ blocks: [], tools: {} });
+  expect(f.api.stream).toHaveBeenCalledTimes(1);
 });
 
 it('renames and pins a sub-agent, and leaves its other settings to its parent', async () => {
@@ -940,6 +986,129 @@ it('shows a nudge and a background report in the live turn, and reads the conver
         .some(([path]) => path.endsWith('/history')),
     ).toBe(true),
   );
+});
+
+/** A round of one call, as the history holds it once its result is in. */
+function round(turn: string, id: string, words: string) {
+  return [
+    {
+      role: 'assistant',
+      content: [
+        { type: 'text' as const, text: words },
+        { type: 'tool_use' as const, id, name: 'ls', input: {} },
+      ],
+      turn_id: turn,
+    },
+    {
+      role: 'user',
+      content: [{ type: 'tool_result' as const, tool_use_id: id, is_error: false, content: [] }],
+      turn_id: turn,
+    },
+  ];
+}
+
+it('ends a turn whose end a hole in the feed took, once the session runs nothing', async () => {
+  const f = await fixture();
+  f.session.turn_in_flight = true;
+  await f.event('turn.started', { turn_id: 'lost' });
+  await f.event('assistant_text.delta', { turn_id: 'lost', text: 'Running it.' });
+  await f.event('tool_call.executing', { turn_id: 'lost', id: 'call', name: 'ls', input: {} });
+  // The turn ends, and another runs whole, with this tab away: its feed resumes past both.
+  f.session.turn_in_flight = false;
+  f.history.sayAll([
+    ...round('lost', 'call', 'Running it.'),
+    { role: 'assistant', content: [{ type: 'text', text: 'Done.' }], turn_id: 'lost' },
+    { role: 'user', content: [{ type: 'text', text: 'More' }], turn_id: 'later' },
+    { role: 'assistant', content: [{ type: 'text', text: 'More done.' }], turn_id: 'later' },
+  ]);
+  await f.event('feed.gap', { session_id: 's' }, true);
+  await f.event('assistant_text.delta', { turn_id: 'later', text: 'More done.' });
+  await f.event('turn.finished', { turn_id: 'later' });
+  await vi.waitFor(() => expect(f.state().blocks).toEqual([]));
+  expect(f.state()).toMatchObject({ running: false, tools: {} });
+  expect(f.state().saved?.messages).toEqual(f.history.messages());
+});
+
+it('shows a call that finished in a hole of the feed from the history, and one still running live', async () => {
+  const f = await fixture();
+  f.session.turn_in_flight = true;
+  await f.event('turn.started', { turn_id: 'turn' });
+  await f.event('assistant_text.delta', { turn_id: 'turn', text: 'Running it.' });
+  await f.event('tool_call.executing', { turn_id: 'turn', id: 'done', name: 'ls', input: {} });
+  // Its round ends in the hole, and the turn goes on to another call.
+  f.history.sayAll(round('turn', 'done', 'Running it.'));
+  await f.event('feed.gap', { session_id: 's' }, true);
+  await f.event('tool_call.executing', { turn_id: 'turn', id: 'slow', name: 'ls', input: {} });
+  await vi.waitFor(() => expect(f.state().saved?.messages).toHaveLength(2));
+  expect(f.state().tools.done?.state).toBe('completed');
+  expect(f.state().tools.slow?.state).toBe('executing');
+  expect(f.state().running).toBe(true);
+  // Another hole: the call still running is left as it was, since the history has no result of it.
+  await f.event('feed.gap', { session_id: 's' }, true);
+  await vi.waitFor(() => expect(f.state().loading).toBe(false));
+  expect(f.state().tools.slow?.state).toBe('executing');
+  expect(f.state().blocks).toEqual([
+    { kind: 'text', text: 'Running it.' },
+    { kind: 'tool', id: 'done' },
+    { kind: 'tool', id: 'slow' },
+  ]);
+});
+
+it('leaves a call the feed speaks of after a hole as it tells it', async () => {
+  const f = await fixture();
+  f.session.turn_in_flight = true;
+  await f.event('turn.started', { turn_id: 'turn' });
+  await f.event('tool_call.executing', { turn_id: 'turn', id: 'call', name: 'ls', input: {} });
+  // The history holds a result under the call's id, as from one a provider gave the same id.
+  f.history.sayAll(round('turn', 'call', 'Earlier.'));
+  const get = vi.mocked(f.api.get).getMockImplementation()!;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  vi.mocked(f.api.get).mockImplementation(async <T>(path: string, query?: Query) => {
+    if (path.endsWith('/history')) await held;
+    return (await get(path, query)) as T;
+  });
+  await f.event('feed.gap', { session_id: 's' }, true);
+  await f.event('tool_call.output_delta', { turn_id: 'turn', id: 'call', chunk: 'still going' });
+  release();
+  await vi.waitFor(() => expect(f.state().saved?.messages).toHaveLength(2));
+  expect(f.state().tools.call).toMatchObject({ state: 'executing', output: 'still going' });
+});
+
+it('lets the reply a hole in the feed cut give way to the history', async () => {
+  const f = await fixture();
+  f.session.turn_in_flight = true;
+  await f.event('turn.started', { turn_id: 'turn' });
+  await f.event('tool_call.executing', { turn_id: 'turn', id: 'call', name: 'ls', input: {} });
+  await f.event('tool_call.completed', {
+    turn_id: 'turn',
+    id: 'call',
+    is_error: false,
+    content: [],
+  });
+  await f.event('assistant_text.delta', { turn_id: 'turn', text: 'The listing sh' });
+  // The reply is finished in the hole, and the next is being written as the feed resumes.
+  f.history.sayAll([
+    ...round('turn', 'call', ''),
+    {
+      role: 'assistant',
+      content: [{ type: 'text', text: 'The listing shows it.' }],
+      turn_id: 'turn',
+    },
+    {
+      role: 'user',
+      content: [{ type: 'nudge', kind: 'checklist', text: 'One is open.' }],
+      turn_id: 'turn',
+    },
+  ]);
+  await f.event('feed.gap', { session_id: 's' }, true);
+  await f.event('assistant_text.delta', { turn_id: 'turn', text: 'Closing it.' });
+  await vi.waitFor(() => expect(f.state().saved?.messages).toHaveLength(4));
+  expect(f.state().blocks).toEqual([
+    { kind: 'tool', id: 'call' },
+    { kind: 'text', text: 'Closing it.' },
+  ]);
+  expect(f.state().running).toBe(true);
 });
 
 it('shows a running turn’s notices where they arrived, keeping warnings below as well', async () => {

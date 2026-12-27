@@ -40,6 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The conversation has the same margin at each side, where it had more at the right.
 - In Files, an item of a file's … menu, such as Mention in message, no longer opens the file too.
 - Arrow keys and Enter in a file's … menu in Files act on the menu, no longer on the tree.
+- A sub-agent left while it ran no longer shows as running in the list after it finishes.
+- A sub-agent opened again after its run no longer repeats its last steps as still running.
+- After the connection drops, steps that finished meanwhile no longer show again as running.
 
 ## [0.52.0] - 2026-12-24
 

@@ -14,6 +14,7 @@ import { emptyComposerOptions } from './composer-options';
 import { parseEvent, record, SseParser, string, type EventData, type SseFrame } from './events';
 import { createId } from '../identifiers';
 import {
+  answeredAmong,
   answeredCalls,
   contextQuestion,
   extendHistory,
@@ -42,7 +43,10 @@ export interface LiveTool {
   progress: string;
 }
 export type LiveBlock = LiveContent & {
-  /** From a turn that has ended, shown until the history is read, which holds it by then. */
+  /**
+   * From a turn that has ended, or of a reply a hole in the feed cut, shown until the history is
+   * read, which holds what of it was finished by then.
+   */
   ended?: true;
 };
 type LiveContent =
@@ -184,6 +188,11 @@ interface Entry {
   openings: Set<string>;
   /** The reply under way, from its first output until what follows it: see `replyBegan`. */
   reply?: object | undefined;
+  /**
+   * The calls under way as the feed told of a hole, which it has not spoken of since: they may
+   * have finished in it, which the history read next says.
+   */
+  unheard?: Set<string> | undefined;
   /** The turn Meka runs a compaction as, which is compacting from start to end. */
   compactionTurn?: string | undefined;
   /**
@@ -317,6 +326,57 @@ function ended(blocks: readonly LiveBlock[]) {
     block.kind === 'submission' ? block : { ...block, ended: true },
   );
 }
+/** Whether a call is being written or run, as far as the feed told. */
+function underWay(tool: LiveTool) {
+  return tool.state === 'composing' || tool.state === 'executing';
+}
+/**
+ * What is shown of a turn once it has ended, until the history is read: its blocks as ended, and
+ * its calls no longer under way.
+ */
+function endedPreview({ blocks, tools }: Pick<SessionState, 'blocks' | 'tools'>) {
+  return {
+    blocks: ended(blocks),
+    tools: Object.fromEntries(
+      Object.entries(tools).map(([key, tool]): [string, LiveTool] => [
+        key,
+        underWay(tool) ? { ...tool, state: 'ended' } : tool,
+      ]),
+    ),
+  };
+}
+/**
+ * `blocks` as a hole in the feed leaves them. What follows the last call is of a reply the hole
+ * cut, so it gives way to the history once that is read; the calls and what came before them stand,
+ * as their results say whether the history holds them.
+ */
+function cutByGap(blocks: readonly LiveBlock[]) {
+  const lastCall = blocks.map((block) => block.kind === 'tool').lastIndexOf(true);
+  return blocks.map((block, index): LiveBlock =>
+    index > lastCall && isWork(block) ? { ...block, ended: true } : block,
+  );
+}
+/**
+ * `tools` with the calls of `unheard` that are still under way completed where the history holds
+ * their results, as `answered` counts them: they finished in the hole.
+ */
+function finishedUnheard(
+  tools: Record<string, LiveTool>,
+  unheard: ReadonlySet<string> | undefined,
+  answered: ReadonlyMap<string, number>,
+) {
+  if (!unheard?.size) return tools;
+  const held = answeredAmong(tools, answered);
+  let changed = false;
+  const settled = Object.fromEntries(
+    Object.entries(tools).map(([key, tool]): [string, LiveTool] => {
+      if (!unheard.has(key) || !underWay(tool) || !held.has(key)) return [key, tool];
+      changed = true;
+      return [key, { ...tool, state: 'completed' }];
+    }),
+  );
+  return changed ? settled : tools;
+}
 /**
  * What a turn that starts finds shown: the one before it, until the history is read, and what this
  * tab sent, but for the places a message still waiting had there.
@@ -377,11 +437,12 @@ function turnBody(message: string, options: ComposerOptions): Schema['TurnReques
 }
 
 /**
- * A running turn's tool calls, those `saved` holds the results of, which the conversation shows from
- * there rather than live, kept without what they took in and gave back.
+ * A running turn's tool calls, those the history holds the results of, as `answered` counts them,
+ * which the conversation shows from there rather than live, kept without what they took in and gave
+ * back.
  */
-function shownLive(tools: Record<string, LiveTool>, saved: SavedHistory) {
-  const held = savedCalls(tools, answeredCalls(saved.messages));
+function shownLive(tools: Record<string, LiveTool>, answered: ReadonlyMap<string, number>) {
+  const held = savedCalls(tools, answered);
   let changed = false;
   const kept = Object.fromEntries(
     Object.entries(tools).map(([key, tool]) => {
@@ -648,8 +709,7 @@ export class SessionController {
   private release(entry: Entry) {
     // A sub-agent's feed is only read: it goes once nothing shows it, though it still runs.
     if (entry.state.session?.parent_id && !entry.selected && !entry.state.approvals.length) {
-      entry.abort.abort();
-      this.publish(entry, { feed: 'closed' });
+      this.letGo(entry);
       return;
     }
     if (
@@ -660,10 +720,16 @@ export class SessionController {
       !entry.followed &&
       !entry.state.approvals.length &&
       !entry.state.submissions.some(needsFollowing)
-    ) {
-      entry.abort.abort();
-      this.publish(entry, { feed: 'closed' });
-    }
+    )
+      this.letGo(entry);
+  }
+  /**
+   * Lets go of `entry`'s feed. Nothing tells this tab of a turn's end from then on, so whether the
+   * session runs is its record's to say.
+   */
+  private letGo(entry: Entry) {
+    entry.abort.abort();
+    this.publish(entry, { feed: 'closed', running: false });
   }
   /**
    * Lets go of the session `id`'s history before its last page, or before the message at `from`
@@ -713,11 +779,16 @@ export class SessionController {
   private attends(entry: Entry) {
     return entry.state.session?.parent_id ? undefined : this.canWrite;
   }
+  /**
+   * A sub-agent's run has ended, perhaps before its terminal reached this feed, or while this tab
+   * was not following it: what is shown of it has ended, and its history, which has the outcome,
+   * takes its place once read.
+   */
   private subagentStopped(entry: Entry) {
-    // The run ended, perhaps before its terminal reached this feed; its history has the outcome.
-    this.publish(entry, { feed: 'unavailable', running: false });
-    void this.refresh(entry.state.id, true);
+    this.publish(entry, { feed: 'unavailable', running: false, ...endedPreview(entry.state) });
+    const read = this.refresh(entry.state.id, true);
     this.release(entry);
+    return read;
   }
   private async ensure(id: string): Promise<Entry> {
     if (this.disposed) throw new Error('This connection is no longer active.');
@@ -737,6 +808,7 @@ export class SessionController {
       fires: entry?.fires ?? new Set(),
       openings: entry?.openings ?? new Set(),
       reply: entry?.reply,
+      unheard: entry?.unheard,
       notificationsSince: entry?.notificationsSince ?? Infinity,
       abort: new AbortController(),
       selected: this.selected === id,
@@ -768,8 +840,7 @@ export class SessionController {
       this.publish(entry, { session, running: session.turn_in_flight });
       // A sub-agent has a feed only while its parent runs it; between runs, its history is all.
       if (session.parent_id && !session.turn_in_flight) {
-        this.publish(entry, { feed: 'unavailable' });
-        await this.refresh(entry.state.id);
+        await this.subagentStopped(entry);
         return;
       }
       // Both this snapshot and turn.started use the server's clock. Initial replay predates
@@ -786,7 +857,7 @@ export class SessionController {
           entry.abort.signal,
         );
       } catch (error) {
-        if (subagentStopped(error)) return this.subagentStopped(entry);
+        if (subagentStopped(error)) return void this.subagentStopped(entry);
         if (!isUnloaded(error)) throw error;
         this.publish(entry, { feed: 'unloaded' });
         void this.consume(entry, undefined);
@@ -840,7 +911,7 @@ export class SessionController {
           break;
         } catch (error) {
           if (entry.abort.signal.aborted) return;
-          if (subagentStopped(error)) return this.subagentStopped(entry);
+          if (subagentStopped(error)) return void this.subagentStopped(entry);
           if (isUnloaded(error)) {
             // A turn this feed followed may have ended unseen, as when the server restarts.
             // Meka reports no turn in flight for a session it has not loaded, so reconcile.
@@ -1128,6 +1199,7 @@ export class SessionController {
     } else if (frame.event.startsWith('tool_call.')) {
       const id = string(data, 'id');
       if (!id) return;
+      entry.unheard?.delete(id);
       let { tools, blocks } = state;
       const listed = Object.hasOwn(tools, id) ? tools[id] : undefined;
       // A call announced under an id already listed is another call: a provider may use an id
@@ -1264,8 +1336,13 @@ export class SessionController {
           session: { ...state.session, checklist: data.items as Schema['ChecklistItem'][] },
         });
     } else if (frame.event === 'feed.gap') {
-      // This copy of the feed has a hole, which the saved conversation fills.
-      this.publish(entry, { textStreaming: false });
+      // This copy of the feed has a hole, which the saved conversation fills. A call under way may
+      // have finished in it, and the reply being written was cut by it.
+      entry.unheard = new Set([
+        ...(entry.unheard ?? []),
+        ...Object.keys(state.tools).filter((key) => underWay(state.tools[key]!)),
+      ]);
+      this.publish(entry, { textStreaming: false, blocks: cutByGap(state.blocks) });
       void this.refresh(state.id);
     } else if (frame.event === 'context.compacting') {
       // Meka compacts on its own inside a turn too, not only when asked.
@@ -1385,16 +1462,7 @@ export class SessionController {
             compacting: false,
             textStreaming: false,
             approvals: [],
-            blocks: ended(state.blocks),
-            tools: Object.fromEntries(
-              Object.entries(state.tools).map(([id, tool]) => [
-                id,
-                {
-                  ...tool,
-                  state: ['composing', 'executing'].includes(tool.state) ? 'ended' : tool.state,
-                },
-              ]),
-            ),
+            ...endedPreview(state),
           }
         : {}),
       submissions: state.submissions.map((submission) =>
@@ -1780,17 +1848,35 @@ export class SessionController {
         // A read under way as a turn ends gives way to one begun then, which holds that turn.
         block.kind === 'submission' ? pendingPreviews.has(block.key) : !reconciled && !block.ended,
       );
+      // This read began after any hole the feed told of, so it says which calls finished in it.
+      const { unheard } = entry;
+      entry.unheard = undefined;
+      const answered = answeredCalls(saved.messages);
+      const shown = {
+        blocks,
+        tools: reconciled
+          ? {}
+          : shownLive(finishedUnheard(entry.state.tools, unheard, answered), answered),
+      };
+      // With no turn running, work still shown as under way is of a turn whose end never reached
+      // this tab, as when a hole in the feed took it: it has ended. A read begun now holds that
+      // turn whole, where this one may have begun before it ended.
+      const unheardEnd =
+        !reconciled &&
+        epoch === entry.epoch &&
+        !session.turn_in_flight &&
+        blocks.some((block) => isWork(block) && !block.ended);
       this.publish(entry, {
         saved,
         session,
         loading: false,
         ...(compacted && !this.inCompactionTurn(entry) ? { compacting: false } : {}),
         submissions,
-        blocks,
+        ...(unheardEnd ? endedPreview(shown) : shown),
         ...(epoch === entry.epoch ? { running: session.turn_in_flight } : {}),
-        tools: reconciled ? {} : shownLive(entry.state.tools, saved),
       });
       if (pendingInbox.length || wasFollowed) this.release(entry);
+      if (unheardEnd) void this.refresh(id, true);
     } catch (error) {
       if (!entry.abort.signal.aborted && request === entry.snapshotEpoch)
         this.publish(entry, { loading: false, error: asError(error) });
@@ -2551,10 +2637,7 @@ export class SessionController {
   park() {
     this.select(undefined);
     for (const entry of this.entries.values())
-      if (entry.state.session?.parent_id && !entry.abort.signal.aborted) {
-        entry.abort.abort();
-        this.publish(entry, { feed: 'closed' });
-      }
+      if (entry.state.session?.parent_id && !entry.abort.signal.aborted) this.letGo(entry);
   }
   /** Whether an open feed still carries a running turn, a submission, or a prompt to answer. */
   get working() {

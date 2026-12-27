@@ -88,24 +88,39 @@ export function answeredCalls(messages: readonly ConversationMessage[]) {
     }
   return answered;
 }
+type Calls = Readonly<Record<string, { id: string; turnId?: string | undefined; state: string }>>;
 /**
- * The keys of the finished calls among `tools`, in the order they were made, whose results history
- * holds, as {@link answeredCalls} counts them. A provider may use an id again in a later turn, or
- * later in the same one, so a call is told by its turn and by how many of its id came before it.
+ * The keys of the calls among `tools`, in the order they were made, whose results history holds, as
+ * {@link answeredCalls} counts them. A provider may use an id again in a later turn, or later in
+ * the same one, so a call is told by its turn and by how many of its id came before it.
  */
-export function savedCalls(
-  tools: Readonly<Record<string, { id: string; turnId?: string | undefined; state: string }>>,
+export function answeredAmong(
+  tools: Calls,
   answered: ReadonlyMap<string, number>,
 ): ReadonlySet<string> {
   const made = new Map<string, number>();
-  const saved = new Set<string>();
+  const held = new Set<string>();
   for (const [key, tool] of Object.entries(tools)) {
     const call = callOf(tool.turnId, tool.id);
     const nth = (made.get(call) ?? 0) + 1;
     made.set(call, nth);
-    if (['completed', 'error'].includes(tool.state) && nth <= (answered.get(call) ?? 0))
-      saved.add(key);
+    if (nth <= (answered.get(call) ?? 0)) held.add(key);
   }
+  return held;
+}
+/**
+ * The keys of the finished calls among `tools` whose results history holds: see
+ * {@link answeredAmong}. One the feed tells as under way is not among them: a feed joined partway
+ * through a turn does not list the earlier calls of its id, so the results history holds may be
+ * theirs.
+ */
+export function savedCalls(
+  tools: Calls,
+  answered: ReadonlyMap<string, number>,
+): ReadonlySet<string> {
+  const saved = new Set<string>();
+  for (const key of answeredAmong(tools, answered))
+    if (['completed', 'error'].includes(tools[key]!.state)) saved.add(key);
   return saved;
 }
 
