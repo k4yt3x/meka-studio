@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.53.0] - 2026-12-27
+
 ### Added
 
 - A Workbench button in a session's header hides the workbench, its tabs left open, and shows it.
@@ -18,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The desktop app comes with Meka 0.99.0.
 - The tabs beside the conversation are called the workbench, no longer the editor.
 - The buttons down the right edge are the side panels' alone.
 - A session's header is over the conversation alone.
@@ -1062,7 +1065,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Light and dark themes, narrow layouts, and collapsible, resizable session panels.
 - Hosting at the root or a subpath, with GitHub Pages deployment on version tags.
 
-[Unreleased]: https://github.com/k4yt3x/meka-studio/compare/0.52.0...HEAD
+[Unreleased]: https://github.com/k4yt3x/meka-studio/compare/0.53.0...HEAD
+[0.53.0]: https://github.com/k4yt3x/meka-studio/compare/0.52.0...0.53.0
 [0.52.0]: https://github.com/k4yt3x/meka-studio/compare/0.51.1...0.52.0
 [0.51.1]: https://github.com/k4yt3x/meka-studio/compare/0.51.0...0.51.1
 [0.51.0]: https://github.com/k4yt3x/meka-studio/compare/0.50.0...0.51.0

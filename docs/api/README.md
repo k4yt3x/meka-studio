@@ -193,7 +193,7 @@ Meka Studio requires Meka 0.98.0 or newer and refuses older servers when it conn
 - `GET /v1/sessions/{id}/tools` lists `tool_load`, `tool_search`, and `tool_call` only while a request has them.
 - The export archive is format 33, and 0.98.0 brings an older archive forward on import.
 
-The desktop app comes with 0.98.0.
+0.99.0 changes no shape either: its schema differs from 0.98.0's only in its version, so the baseline stays 0.98.0. A session's feed gains `thinking.progress`, sent to every reader as a thought begins and again with each count of the tokens spent on it; the client reads only the events it knows, and shows a thought by its `thinking.delta` and `thinking.redacted` as before. On `openai-chat-completions`, `tool_call.composing` comes as a call is written, and a call that does not state `type: "function"` is kept as an `unrecognized` block and not run. A command's output held back for its interval is sent as the interval ends, whether or not the command prints again. The desktop app comes with 0.99.0.
 
 `tool_call.completed` still carries `change`, the whole text a file, memory, or skill change left before and after, which can run to megabytes. A command's output can come as much at a time. The SSE parser therefore cuts the long strings of any frame past 2,000,000 characters to their first and last 50,000, with how much is left out between them, and the event reads as any other. A frame too large whatever its strings is taken as a `feed.gap`, which the client fills from the history; it keeps its id, so a reconnect cannot replay it.
 
