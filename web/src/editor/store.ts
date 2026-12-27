@@ -82,7 +82,8 @@ export interface Language {
 /**
  * The tabs of one place, such as a session, in order: a file's by its path, a terminal's by
  * {@link terminalTab}, and a file as a commit holds it by {@link commitTab}. With them, the one
- * shown, every one by when it was last shown, and the preview tab, if there is one.
+ * shown, every one by when it was last shown, how many are pinned, and the preview tab, if there
+ * is one.
  */
 export interface Tabs {
   keys: readonly string[];
@@ -90,13 +91,24 @@ export interface Tabs {
   /** The tabs, the one shown last first. */
   used: readonly string[];
   /**
+   * How many tabs are pinned: the first so many of `keys`. A pinned tab stays among them, ahead
+   * of the rest, and closes only with what it is of, or once unpinned.
+   */
+  pinned: number;
+  /**
    * The tab opened only to look at, which the next one opened so takes the place of, until it is
-   * kept open: by opening it to keep, or by editing it.
+   * kept open: by opening it to keep, by editing it, or by pinning it.
    */
   preview?: string | undefined;
 }
 
-const noTabs: Tabs = { keys: [], active: undefined, used: [] };
+const noTabs: Tabs = { keys: [], active: undefined, used: [], pinned: 0 };
+
+/** Whether the tab `key` is one of the pinned tabs of `tabs`. */
+export function isPinned(tabs: Tabs, key: string) {
+  const at = tabs.keys.indexOf(key);
+  return at >= 0 && at < tabs.pinned;
+}
 
 /** How a tab opens: at `lines`, for a file, and with `preview`, as the place's preview tab. */
 export interface Opening {
@@ -109,11 +121,13 @@ export interface KeptTabs {
   tabs: readonly string[];
   active?: string | undefined;
   preview?: string | undefined;
+  /** How many of `tabs`, from the first, are pinned; absent when none is. */
+  pinned?: number | undefined;
 }
 
 /**
- * Where the page keeps, for a reload to put them back, each place's tabs, the one shown and the
- * preview tab, and where in each file the editor was.
+ * Where the page keeps, for a reload to put them back, each place's tabs, the one shown, how many
+ * are pinned and the preview tab, and where in each file the editor was.
  */
 export interface Kept {
   read(place: string): KeptTabs | undefined;
@@ -262,18 +276,19 @@ export class EditorStore {
   private keepTabs() {
     if (!this.kept) return;
     for (const [place, kept] of this.keeping) {
-      const { keys, active, preview } = this.tabs(place);
-      const now = JSON.stringify([keys, active ?? null, preview ?? null]);
+      const { keys, active, preview, pinned } = this.tabs(place);
+      const now = JSON.stringify([keys, active ?? null, preview ?? null, pinned]);
       if (now === kept) continue;
       this.keeping.set(place, now);
-      this.kept.write(place, { tabs: keys, active, preview });
+      this.kept.write(place, { tabs: keys, active, preview, pinned: pinned || undefined });
     }
   }
 
   /**
-   * Puts back the tabs kept for `place`, once a page, ahead of any it has by then, showing the one
-   * shown before unless one shows already: its files are read as they show, and of its terminals
-   * only those still running, in `live`, come back. Its tabs are kept from then on.
+   * Puts back the tabs kept for `place`, once a page, ahead of any it has by then, the pinned ones
+   * ahead of the rest, showing the one shown before unless one shows already: its files are read
+   * as they show, and of its terminals only those still running, in `live`, come back. Its tabs
+   * are kept from then on.
    */
   restore(place: string, live: readonly Gateway['TerminalView'][]) {
     if (this.keeping.has(place)) return;
@@ -302,7 +317,13 @@ export class EditorStore {
       )
         this.unread.add(key);
     }
-    const keys = [...back, ...tabs.keys.filter((key) => !back.includes(key))];
+    const wasPinned = new Set(saved.tabs.slice(0, saved.pinned ?? 0));
+    const here = tabs.keys.filter((key) => !back.includes(key));
+    const pinned = [
+      ...back.filter((key) => wasPinned.has(key)),
+      ...here.filter((key) => isPinned(tabs, key)),
+    ];
+    const keys = [...pinned, ...[...back, ...here].filter((key) => !pinned.includes(key))];
     const active =
       tabs.active ?? (saved.active && keys.includes(saved.active) ? saved.active : keys[0]);
     const preview =
@@ -312,7 +333,8 @@ export class EditorStore {
         keys,
         active,
         used: active ? [active, ...keys.filter((key) => key !== active)] : keys,
-        preview,
+        pinned: pinned.length,
+        preview: preview !== undefined && pinned.includes(preview) ? undefined : preview,
       });
     this.emit();
   }
@@ -423,10 +445,10 @@ export class EditorStore {
   }
 
   /**
-   * Shows the tab `key` in `place`. One not there is added after the tab shown, or with `preview`,
-   * in the preview tab's place, which it then is; a file with changes not saved is never one. One
-   * there already shows as it is, unless, opened not to preview, it is the preview tab, which it
-   * then stops being.
+   * Shows the tab `key` in `place`. One not there is added after the tab shown, and after the
+   * pinned tabs where that is one of them, or with `preview`, in the preview tab's place, which it
+   * then is; a file with changes not saved is never one. One there already shows as it is, unless,
+   * opened not to preview, it is the preview tab, which it then stops being.
    */
   private insert(place: string, key: string, preview = false) {
     const tabs = this.tabs(place);
@@ -438,13 +460,17 @@ export class EditorStore {
       if (!kept && previewing !== undefined) {
         replaced = previewing;
         keys.splice(keys.indexOf(previewing), 1, key);
-      } else keys.splice(tabs.active ? keys.indexOf(tabs.active) + 1 : keys.length, 0, key);
+      } else {
+        const beside = tabs.active ? keys.indexOf(tabs.active) + 1 : keys.length;
+        keys.splice(Math.max(beside, tabs.pinned), 0, key);
+      }
       if (!kept) previewing = key;
     } else if (!preview && previewing === key) previewing = undefined;
     this.places.set(place, {
       keys,
       active: key,
       used: [key, ...tabs.used.filter((each) => each !== key && each !== replaced)],
+      pinned: tabs.pinned,
       preview: previewing,
     });
     this.ask(key);
@@ -574,14 +600,50 @@ export class EditorStore {
     this.emit();
   }
 
-  /** Moves the tab `key` in `place` to `index`. */
+  /**
+   * Moves the tab `key` in `place` to `index`, or as near it as its kind goes: a pinned tab among
+   * the pinned, another among the rest.
+   */
   move(place: string, key: string, index: number) {
     const tabs = this.tabs(place);
+    const from = tabs.keys.indexOf(key);
     // Closed meanwhile, as a terminal that ended while its tab was dragged.
-    if (!tabs.keys.includes(key)) return;
+    if (from < 0) return;
+    const [first, last] =
+      from < tabs.pinned ? [0, tabs.pinned - 1] : [tabs.pinned, tabs.keys.length - 1];
+    const to = Math.min(Math.max(index, first), last);
+    if (to === from) return;
     const keys = tabs.keys.filter((each) => each !== key);
-    keys.splice(index, 0, key);
+    keys.splice(to, 0, key);
     this.places.set(place, { ...tabs, keys });
+    this.emit();
+  }
+
+  /**
+   * Pins the tab `key` of `place`, after the tabs pinned already; the preview tab is kept open
+   * with it.
+   */
+  pin(place: string, key: string) {
+    const tabs = this.tabs(place);
+    if (!tabs.keys.includes(key) || isPinned(tabs, key)) return;
+    const keys = tabs.keys.filter((each) => each !== key);
+    keys.splice(tabs.pinned, 0, key);
+    this.places.set(place, {
+      ...tabs,
+      keys,
+      pinned: tabs.pinned + 1,
+      preview: tabs.preview === key ? undefined : tabs.preview,
+    });
+    this.emit();
+  }
+
+  /** Unpins the tab `key` of `place`, which goes first among the tabs not pinned. */
+  unpin(place: string, key: string) {
+    const tabs = this.tabs(place);
+    if (!isPinned(tabs, key)) return;
+    const keys = tabs.keys.filter((each) => each !== key);
+    keys.splice(tabs.pinned - 1, 0, key);
+    this.places.set(place, { ...tabs, keys, pinned: tabs.pinned - 1 });
     this.emit();
   }
 
@@ -627,6 +689,7 @@ export class EditorStore {
         keys: tabs.keys.map(follow),
         active: tabs.active === undefined ? undefined : follow(tabs.active),
         used: tabs.used.map(follow),
+        pinned: tabs.pinned,
         preview: tabs.preview === undefined ? undefined : follow(tabs.preview),
       });
     if (this.focusing !== undefined) this.focusing = follow(this.focusing);
@@ -677,7 +740,8 @@ export class EditorStore {
   }
 
   /**
-   * Closes the tabs `keys` in `place`; a file open nowhere else is let go of, changes and all. A
+   * Closes the tabs `keys` in `place`, pinned or not: which of them a person may close is for
+   * whoever asks, by {@link isPinned}. A file open nowhere else is let go of, changes and all. A
    * terminal's tab goes with its shell, which is for whoever closes it to end.
    */
   close(place: string, keys: readonly string[]) {
@@ -700,6 +764,7 @@ export class EditorStore {
         keys: left,
         active,
         used: active ? [active, ...used.filter((key) => key !== active)] : used,
+        pinned: left.filter((key) => isPinned(tabs, key)).length,
         preview:
           tabs.preview !== undefined && left.includes(tabs.preview) ? tabs.preview : undefined,
       });

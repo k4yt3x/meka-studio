@@ -202,6 +202,8 @@ export interface SavedWorkspace {
   active?: string | undefined;
   /** The tab opened only to look at, which the next one opened so takes the place of. */
   preview?: string | undefined;
+  /** How many of its tabs, from the first, are pinned; absent when none is. */
+  pinned?: number | undefined;
   /** The folder Files showed, and the folders open in its tree. */
   folder?: string | undefined;
   open: readonly string[];
@@ -228,12 +230,18 @@ function strings(value: unknown): string[] {
 function normalizeWorkspace(value: unknown): SavedWorkspace | undefined {
   if (!object(value)) return undefined;
   const tabs = strings(value.tabs);
-  const { active, preview, folder } = value;
+  const { active, preview, pinned, folder } = value;
   const panel = value.panel === null ? null : PANELS.find((name) => name === value.panel);
   return {
     tabs,
     ...(typeof active === 'string' && tabs.includes(active) ? { active } : {}),
     ...(typeof preview === 'string' && tabs.includes(preview) ? { preview } : {}),
+    ...(typeof pinned === 'number' &&
+    Number.isInteger(pinned) &&
+    pinned > 0 &&
+    pinned <= tabs.length
+      ? { pinned }
+      : {}),
     ...(typeof folder === 'string' && folder ? { folder } : {}),
     open: strings(value.open),
     ...(value.hidden === true ? { hidden: true } : {}),

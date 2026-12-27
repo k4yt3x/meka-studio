@@ -666,6 +666,89 @@ describe('editor store', () => {
     expect(store.tabs('s').keys).toEqual(['/w/a.png']);
   });
 
+  it('keeps the pinned tabs ahead of the rest as tabs open, move and close', () => {
+    const { store } = setup({});
+    for (const name of ['a', 'b', 'c', 'd']) store.open('s', `/w/${name}.png`);
+    const order = () =>
+      store
+        .tabs('s')
+        .keys.map((key) => key.slice('/w/'.length, -'.png'.length))
+        .join('');
+    // Pinned, a tab goes after those pinned already.
+    store.pin('s', '/w/c.png');
+    store.pin('s', '/w/d.png');
+    store.pin('s', '/w/d.png');
+    expect([order(), store.tabs('s').pinned]).toEqual(['cdab', 2]);
+    // A tab moves among its own kind alone.
+    store.move('s', '/w/c.png', 3);
+    expect(order()).toBe('dcab');
+    store.move('s', '/w/b.png', 0);
+    expect(order()).toBe('dcba');
+    // One opened while a pinned tab shows goes after the pinned.
+    store.show('s', '/w/d.png');
+    store.open('s', '/w/e.png');
+    expect(order()).toBe('dceba');
+    // Unpinned, a tab is the first of the rest.
+    store.unpin('s', '/w/d.png');
+    store.unpin('s', '/w/d.png');
+    expect([order(), store.tabs('s').pinned]).toEqual(['cdeba', 1]);
+    // Closed with what it is of, a pinned tab is counted no longer.
+    store.close('s', ['/w/c.png', '/w/e.png']);
+    expect([order(), store.tabs('s').pinned]).toEqual(['dba', 0]);
+  });
+
+  it('keeps the preview tab open once it is pinned', () => {
+    const { store } = setup({});
+    store.open('s', '/w/a.png');
+    store.open('s', '/w/b.png', { preview: true });
+    store.pin('s', '/w/b.png');
+    expect(store.tabs('s').preview).toBeUndefined();
+    // The next file opened to look at takes no pinned tab's place.
+    store.open('s', '/w/c.png', { preview: true });
+    expect(store.tabs('s')).toMatchObject({
+      keys: ['/w/b.png', '/w/c.png', '/w/a.png'],
+      pinned: 1,
+      preview: '/w/c.png',
+    });
+  });
+
+  it('puts the pinned tabs back ahead of the rest, and keeps how many they are', () => {
+    const saved = new Map<string, KeptTabs>([
+      [
+        's',
+        {
+          tabs: [terminalTab('gone'), '/w/a.png', '/w/b.png', '/w/c.png'],
+          pinned: 2,
+          preview: '/w/a.png',
+        },
+      ],
+    ]);
+    const kept: Kept = {
+      read: (place) => saved.get(place),
+      write: (place, tabs) => saved.set(place, tabs),
+      forget: () => {},
+      view: () => undefined,
+      writeView: () => {},
+    };
+    const { store } = setup({}, kept);
+    store.open('s', '/w/d.png');
+    store.restore('s', []);
+    // A pinned terminal that ended is not counted, and a pinned tab is no preview tab.
+    expect(store.tabs('s')).toMatchObject({
+      keys: ['/w/a.png', '/w/b.png', '/w/c.png', '/w/d.png'],
+      pinned: 1,
+    });
+    expect(store.tabs('s').preview).toBeUndefined();
+    store.pin('s', '/w/d.png');
+    expect(saved.get('s')).toMatchObject({
+      tabs: ['/w/a.png', '/w/d.png', '/w/b.png', '/w/c.png'],
+      pinned: 2,
+    });
+    store.unpin('s', '/w/a.png');
+    store.unpin('s', '/w/d.png');
+    expect(saved.get('s')?.pinned).toBeUndefined();
+  });
+
   it('counts each time a place loses its last tab, however it goes', () => {
     const { store } = setup({});
     store.open('s', '/w/a.png');

@@ -405,6 +405,20 @@ it('keeps the side panel each session shows, a closed one apart from one never c
   expect(store.workspace('old')).toEqual({ tabs: ['/b.ts'], open: [] });
 });
 
+it('keeps how many of a place’s tabs are pinned, and no number its tabs cannot have', () => {
+  const local = storage();
+  const store = new BrowserStorage(local);
+  const kept = { tabs: ['/a.ts', '/b.ts'], open: [] };
+  store.saveWorkspace('s1', { tabs: kept.tabs, pinned: 2 });
+  expect(store.workspace('s1')).toEqual({ ...kept, pinned: 2 });
+  store.saveWorkspace('s1', { pinned: undefined });
+  expect(store.workspace('s1')).toEqual(kept);
+  for (const pinned of [3, 0, -1, 1.5, '1']) {
+    local.setItem('meka-studio:v1:workspaces', JSON.stringify({ odd: { ...kept, pinned, at: 1 } }));
+    expect(store.workspace('odd')).toEqual(kept);
+  }
+});
+
 it('keeps whether each session hides its workbench, its tabs left as they are', () => {
   const local = storage();
   const store = new BrowserStorage(local);

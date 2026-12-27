@@ -10,15 +10,19 @@ import {
   Code,
   Columns2,
   Copy,
+  CopyX,
+  DoorOpen,
   Download,
   ExternalLink,
   FilePlus,
   FileQuestion,
   FolderOpen,
   GitCompareArrows,
+  ListX,
   LoaderCircle,
   MoreHorizontal,
   Pin,
+  PinOff,
   Plus,
   RotateCw,
   Save,
@@ -65,6 +69,7 @@ import {
   commitOf,
   commitTab,
   fileOf,
+  isPinned,
   terminalOf,
   terminalTab,
   type CommitFile,
@@ -85,8 +90,9 @@ import { LanguagePicker } from './language-picker';
  * sound and video show as they are, and PDFs as PDF.js draws them; anything else can be downloaded.
  * Changes are saved with Ctrl+S (⌘S), or Save; a file changed on disk meanwhile takes what is there
  * when it has no changes here, and otherwise asks. A terminal's tab is its shell: closing it ends
- * the shell. With no tabs, it offers what the + after them makes. On a phone it covers the screen,
- * with the tabs in a menu.
+ * the shell. A pinned tab stays ahead of the rest and does not close until it is unpinned. With no
+ * tabs, it offers what the + after them makes. On a phone it covers the screen, with the tabs in a
+ * menu.
  */
 export function Workbench({
   place,
@@ -117,13 +123,15 @@ export function Workbench({
   // sizes, the editor's and the terminals'.
   const { fontSize, zoomBy } = useEditorZoom();
   const [terminalZoom, setTerminalZoom] = useState<number>();
-  // The tab shown is scrolled into sight, among tabs too many to fit.
+  // The tab shown is scrolled into sight, among tabs too many to fit: as it shows, and as pinning
+  // it, or unpinning it, moves it.
   const strip = useRef<HTMLDivElement>(null);
+  const shownPinned = tabs.active !== undefined && isPinned(tabs, tabs.active);
   useEffect(() => {
     strip.current
       ?.querySelector('.code-tab[data-selected]')
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-  }, [tabs.active]);
+  }, [tabs.active, shownPinned]);
   // And stays in sight as the tabs' row narrows, as when a side panel opens beside the workbench.
   useEffect(() => {
     const element = strip.current;
@@ -172,8 +180,15 @@ export function Workbench({
         ? `${basename(commit.path)} (${commit.commit.slice(0, 7)})`
         : basename(key);
   };
-  /** Closes `keys`, asking first about files with changes not saved; terminals just end. */
-  function close(keys: readonly string[]) {
+  /** Those of `keys` a person may close: the tabs not pinned. */
+  const closable = (keys: readonly string[]) => keys.filter((key) => !isPinned(tabs, key));
+  /**
+   * Closes those of `keys` not pinned, asking first about files with changes not saved; terminals
+   * just end.
+   */
+  function close(asked: readonly string[]) {
+    const keys = closable(asked);
+    if (!keys.length) return;
     if (keys.some((key) => store.file(key)?.dirty)) setClosing(keys);
     else void closeTabs(keys);
   }
@@ -265,26 +280,47 @@ export function Workbench({
         : commit
           ? join(commit.repo, commit.path)
           : key;
+    const pinned = isPinned(tabs, key);
+    const others = tabs.keys.filter((each) => each !== key);
     return (
       <>
         {key === tabs.preview && (
           <Item className="menu-item" onSelect={() => store.keepOpen(place, key)}>
-            <Pin size={14} />
+            <DoorOpen size={14} />
             Keep open
           </Item>
         )}
-        <Item className="menu-item" onSelect={() => close([key])}>
-          <X size={14} />
-          Close
+        {pinned ? (
+          <Item className="menu-item" onSelect={() => store.unpin(place, key)}>
+            <PinOff size={14} />
+            Unpin
+          </Item>
+        ) : (
+          <>
+            <Item className="menu-item" onSelect={() => store.pin(place, key)}>
+              <Pin size={14} />
+              Pin
+            </Item>
+            <Item className="menu-item" onSelect={() => close([key])}>
+              <X size={14} />
+              Close
+            </Item>
+          </>
+        )}
+        <Item
+          className="menu-item"
+          disabled={!closable(others).length}
+          onSelect={() => close(others)}
+        >
+          <ListX size={14} />
+          Close others
         </Item>
         <Item
           className="menu-item"
-          disabled={tabs.keys.length < 2}
-          onSelect={() => close(tabs.keys.filter((each) => each !== key))}
+          disabled={!closable(tabs.keys).length}
+          onSelect={() => close(tabs.keys)}
         >
-          Close others
-        </Item>
-        <Item className="menu-item" onSelect={() => close(tabs.keys)}>
+          <CopyX size={14} />
           Close all
         </Item>
         <Separator className="menu-separator" />
@@ -365,7 +401,7 @@ export function Workbench({
               event.button !== 0 ||
               event.pointerType === 'touch' ||
               tab === undefined ||
-              target?.closest('.code-tab-close')
+              target?.closest('.code-tab-action')
             )
               return;
             drag.current = { key: tab, pointer: event.pointerId, x: event.clientX, moved: false };
@@ -412,9 +448,11 @@ export function Workbench({
               name={name(key)}
               selected={key === tabs.active}
               preview={key === tabs.preview}
+              pinned={isPinned(tabs, key)}
               onShow={() => store.show(place, key)}
               onKeep={() => store.keepOpen(place, key)}
               onClose={() => close([key])}
+              onUnpin={() => store.unpin(place, key)}
               items={items}
             />
           ))}
@@ -524,16 +562,21 @@ async function closeTerminal(gateway: GatewayClient, id: string) {
   }
 }
 
-/** A tab: its icon and name, a dot while it has changes, and its close button. */
+/**
+ * A tab: its icon and name, a dot while it has changes, and its close button, or, pinned, the pin
+ * that unpins it.
+ */
 function Tab({
   store,
   tab,
   name,
   selected,
   preview,
+  pinned,
   onShow,
   onKeep,
   onClose,
+  onUnpin,
   items,
 }: {
   store: EditorStore;
@@ -542,9 +585,12 @@ function Tab({
   selected: boolean;
   /** Whether it is the preview tab, whose name shows in italics; a double click keeps it open. */
   preview: boolean;
+  pinned: boolean;
   onShow: () => void;
   onKeep: () => void;
+  /** Closes it, as a person asks: a pinned tab stays. */
   onClose: () => void;
+  onUnpin: () => void;
   items: (key: string, parts: MenuParts) => ReactNode;
 }) {
   const dark = useDarkTheme();
@@ -560,6 +606,7 @@ function Tab({
           data-tab={tab}
           data-selected={selected || undefined}
           data-preview={preview || undefined}
+          data-pinned={pinned || undefined}
           data-dirty={file?.dirty || undefined}
           data-deleted={file?.deleted || undefined}
           title={
@@ -601,17 +648,31 @@ function Tab({
             )}
             <span>{name}</span>
           </button>
-          <button
-            type="button"
-            className="code-tab-close"
-            aria-label={
-              file?.dirty ? `Close ${name}, which has changes not saved` : `Close ${name}`
-            }
-            title="Close"
-            onClick={onClose}
-          >
-            <X size={14} aria-hidden="true" />
-          </button>
+          {pinned ? (
+            <button
+              type="button"
+              className="code-tab-action"
+              aria-label={
+                file?.dirty ? `Unpin ${name}, which has changes not saved` : `Unpin ${name}`
+              }
+              title="Unpin"
+              onClick={onUnpin}
+            >
+              <Pin size={14} aria-hidden="true" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="code-tab-action"
+              aria-label={
+                file?.dirty ? `Close ${name}, which has changes not saved` : `Close ${name}`
+              }
+              title="Close"
+              onClick={onClose}
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          )}
         </div>
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
@@ -681,6 +742,9 @@ function PhoneBar({
                 >
                   {store.file(key)?.dirty ? '• ' : ''}
                   {name(key)}
+                  {isPinned(tabs, key) && (
+                    <Pin size={14} className="menu-item-hint" aria-label="Pinned" />
+                  )}
                 </DropdownMenu.Item>
               ))}
               <DropdownMenu.Separator className="menu-separator" />

@@ -2086,7 +2086,8 @@ pre.bounded {
 .code-tab[data-preview] .code-tab-name > span {
   font-style: italic;
 }
-.code-tab-close {
+/* What a tab's end holds: its close button, or the pin of one pinned. */
+.code-tab-action {
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -2101,10 +2102,11 @@ pre.bounded {
   cursor: pointer;
   opacity: 0;
 }
-.code-tab:is(:hover, [data-selected], :focus-within) .code-tab-close {
+/* A pin shows always: it is what says its tab is pinned. */
+.code-tab:is(:hover, [data-selected], [data-pinned], :focus-within) .code-tab-action {
   opacity: 1;
 }
-.code-tab-close:hover {
+.code-tab-action:hover {
   background: var(--surface);
 }
 /* With no tabs, what the + after them makes, in the middle of the room below them. */
@@ -2139,16 +2141,30 @@ pre.bounded {
   color: var(--text);
 }
 /* A file with changes shows a dot where its close button is, until pointed at. */
-.code-tab[data-dirty] .code-tab-close {
+.code-tab[data-dirty] .code-tab-action {
   opacity: 1;
 }
-.code-tab[data-dirty]:not(:hover, :focus-within) .code-tab-close svg {
+.code-tab[data-dirty]:not([data-pinned], :hover, :focus-within) .code-tab-action svg {
   display: none;
 }
-.code-tab[data-dirty]:not(:hover, :focus-within) .code-tab-close::before {
+.code-tab[data-dirty]:not([data-pinned], :hover, :focus-within) .code-tab-action::before {
   content: '';
   width: 8px;
   height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+/* A pinned one keeps its pin, the dot at the pin's corner. */
+.code-tab[data-pinned][data-dirty] .code-tab-action {
+  position: relative;
+}
+.code-tab[data-pinned][data-dirty] .code-tab-action::before {
+  content: '';
+  position: absolute;
+  top: 1px;
+  right: 0;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: currentColor;
 }
