@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { editChange } from '../session/steps';
 import { lineDiff, lines, type DiffRow } from '../session/text-diff';
+import { WrapButton } from './common';
 import { scrollRegion } from './scrolling';
 import { useHighlight } from './use-highlight';
 
@@ -20,12 +21,28 @@ function through(text: string, rows: readonly DiffRow[], side: 'old' | 'new') {
     .join('\n');
 }
 
-/** The change the edit or write `name` makes with `input`: its lines taken out and put in. */
+/**
+ * The change the edit or write `name` makes with `input`: its lines taken out and put in. Lines
+ * wider than the box scroll sideways, and Wrap, offered while one is, wraps them instead.
+ */
 export function EditPreview({ name, input }: { name: string; input: unknown }) {
   const change = useMemo(() => editChange(name, input), [name, input]);
   const rows = useMemo(() => (change ? lineDiff(change.before, change.after) : []), [change]);
   const [all, setAll] = useState(false);
   const shown = useMemo(() => (all ? rows : rows.slice(0, PREVIEW_ROWS)), [all, rows]);
+  const [wrap, setWrap] = useState(false);
+  const box = useRef<HTMLPreElement>(null);
+  /** Whether a line is wider than the box. Wrapped, none is, so it is measured unwrapped. */
+  const [wide, setWide] = useState(false);
+  useLayoutEffect(() => {
+    const node = box.current;
+    if (!node || wrap) return;
+    const measure = () => setWide(node.scrollWidth > node.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [shown, wrap]);
   const before = useHighlight(
     useMemo(() => through(change?.before ?? '', shown, 'old'), [change, shown]),
     change?.language,
@@ -38,7 +55,9 @@ export function EditPreview({ name, input }: { name: string; input: unknown }) {
   return (
     <div className="edit-preview">
       <pre
+        ref={box}
         className="edit-lines"
+        data-wrap={wrap || undefined}
         tabIndex={0}
         role="group"
         aria-label="Change"
@@ -71,14 +90,17 @@ export function EditPreview({ name, input }: { name: string; input: unknown }) {
           );
         })}
       </pre>
-      {(rows.length > PREVIEW_ROWS || change.every) && (
+      {(rows.length > PREVIEW_ROWS || change.every || wide || wrap) && (
         <div className="edit-footer">
           {change.every && <span>Every match</span>}
-          {rows.length > PREVIEW_ROWS && (
-            <button type="button" onClick={() => setAll(!all)}>
-              {all ? 'Show less' : `Show all ${rows.length.toLocaleString()} lines`}
-            </button>
-          )}
+          <div className="edit-actions">
+            {rows.length > PREVIEW_ROWS && (
+              <button type="button" className="edit-all" onClick={() => setAll(!all)}>
+                {all ? 'Show less' : `Show all ${rows.length.toLocaleString()} lines`}
+              </button>
+            )}
+            {(wide || wrap) && <WrapButton wrap={wrap} onWrapChange={setWrap} />}
+          </div>
         </div>
       )}
     </div>

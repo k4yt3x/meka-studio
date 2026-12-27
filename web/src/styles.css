@@ -4526,6 +4526,22 @@ summary.compaction-rule:hover::after {
   padding-left: 1ch;
   color: var(--muted);
 }
+/* Wrapped, the column is the box's width, and a line carries on under its text, clear of the
+   signs. */
+.edit-lines[data-wrap] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.edit-lines[data-wrap] > * {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.edit-lines[data-wrap] > .edit-line {
+  padding-left: 3ch;
+  text-indent: -3ch;
+}
+.edit-lines[data-wrap] .edit-sign {
+  text-indent: 0;
+}
 .edit-footer {
   display: flex;
   align-items: center;
@@ -4535,14 +4551,34 @@ summary.compaction-rule:hover::after {
   color: var(--muted);
   font-size: 0.85em;
 }
-.edit-footer > button {
-  margin-left: auto;
+.edit-all {
   padding: 0;
   border: 0;
   background: none;
   color: var(--accent);
   font: inherit;
   cursor: pointer;
+}
+.edit-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+/* Wrap takes no more room than the footer's words, its label ending where they end. */
+.edit-actions > .wrap-toggle {
+  min-height: 0;
+  margin: -3px -8px -3px 0;
+  padding: 2px 7px;
+  font-size: inherit;
+  line-height: inherit;
+}
+/* A finger takes the button at its usual height. */
+@media (pointer: coarse) {
+  .edit-actions > .wrap-toggle {
+    min-height: 30px;
+    margin-block: 0;
+  }
 }
 /* A finished run of steps, folded into a line that tells what it did. */
 .steps-toggle {
