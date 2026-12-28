@@ -212,6 +212,16 @@ export interface LineTarget {
   end?: number;
 }
 
+/**
+ * The lines a selection covers, from the line `start` to the line `end`, where it ends at
+ * `endColumn`: the first column of a later line holds none of that line, so it ends on the line
+ * before.
+ */
+export function selectedLines(start: number, end: number, endColumn: number): LineTarget {
+  const last = end > start && endColumn === 1 ? end - 1 : end;
+  return { line: start, ...(last > start && { end: last }) };
+}
+
 /** Where a link points among the files. */
 export interface FileLink {
   /** The path, absolute or from `~`, with its `.` and `..` resolved. */

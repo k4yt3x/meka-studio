@@ -6,7 +6,7 @@ import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
 import { shikiToMonaco, textmateThemeToMonacoTheme } from '@shikijs/monaco';
 import { grammars, loadGrammar, loadThemes } from '../components/highlighter';
 import { useTextZoom } from '../components/text-zoom';
-import { basename, language } from '../files/paths';
+import { basename, language, selectedLines, type LineTarget } from '../files/paths';
 import type { EditorStore, OpenFile } from './store';
 import type { CompareProps, SurfaceProps } from './surface';
 
@@ -287,6 +287,33 @@ function followSize(
   return observer;
 }
 
+/**
+ * Puts Mention in Message first in `editor`'s right-click menu, and among its commands: it gives
+ * `mention` the lines the selection covers, or the cursor's. The key returned says whether the
+ * menu offers it.
+ */
+function offerMention(
+  editor: monaco.editor.IStandaloneCodeEditor,
+  mention: (lines: LineTarget) => void,
+) {
+  const offered = editor.createContextKey('mekaStudioMention', false);
+  editor.addAction({
+    id: 'meka-studio.mentionLines',
+    label: 'Mention in Message',
+    precondition: 'mekaStudioMention',
+    contextMenuGroupId: 'navigation',
+    contextMenuOrder: 1,
+    run: (shown) => {
+      const selection = shown.getSelection();
+      if (selection)
+        mention(
+          selectedLines(selection.startLineNumber, selection.endLineNumber, selection.endColumn),
+        );
+    },
+  });
+  return offered;
+}
+
 /** Follows the page's theme. */
 function useTheme(dark: boolean) {
   useEffect(() => {
@@ -310,6 +337,7 @@ export function Surface({
   language: chosen,
   onLanguage,
   onIndentation,
+  onMention,
 }: SurfaceProps) {
   const host = useRef<HTMLDivElement>(null);
   useTextZoom(host, onZoom);
@@ -320,6 +348,8 @@ export function Surface({
   const cursor = useRef(onCursor);
   const named = useRef(onLanguage);
   const indented = useRef(onIndentation);
+  const mention = useRef(onMention);
+  const mentionOffered = useRef<monaco.editor.IContextKey<boolean> | undefined>(undefined);
   const initial = useRef({ fontSize, dark, wrap });
   useEffect(() => {
     save.current = onSave;
@@ -327,6 +357,7 @@ export function Surface({
     cursor.current = onCursor;
     named.current = onLanguage;
     indented.current = onIndentation;
+    mention.current = onMention;
   });
   registerDocuments(store);
   useTheme(dark);
@@ -351,6 +382,8 @@ export function Surface({
       keybindings: [monaco.KeyMod.Alt | monaco.KeyCode.KeyZ],
       run: () => wrapped.current(),
     });
+    mentionOffered.current = offerMention(made, (lines) => mention.current?.(lines));
+    mentionOffered.current.set(mention.current !== undefined);
     made.onDidChangeCursorPosition((event) =>
       cursor.current(event.position.lineNumber, event.position.column),
     );
@@ -368,6 +401,7 @@ export function Surface({
       shown.current = undefined;
       made.dispose();
       editor.current = undefined;
+      mentionOffered.current = undefined;
     };
   }, [store]);
   // The file shown, its model kept up with what is on disk.
@@ -435,6 +469,10 @@ export function Surface({
   useEffect(() => {
     editor.current?.updateOptions({ readOnly, fontSize, wordWrap: wrap ? 'on' : 'off' });
   }, [readOnly, fontSize, wrap]);
+  const mentions = Boolean(onMention);
+  useEffect(() => {
+    mentionOffered.current?.set(mentions);
+  }, [mentions]);
   return <div ref={host} className={HOST} data-surface="monaco" />;
 }
 
@@ -457,14 +495,16 @@ export function Compare({
   controlsRef,
   onStats,
   onLanguage,
+  onMention,
 }: CompareProps) {
   const host = useRef<HTMLDivElement>(null);
   useTextZoom(host, onZoom);
   const editor = useRef<monaco.editor.IStandaloneDiffEditor | undefined>(undefined);
-  const told = useRef({ onSave, onStats, onLanguage });
+  const told = useRef({ onSave, onStats, onLanguage, onMention });
+  const mentionOffered = useRef<monaco.editor.IContextKey<boolean> | undefined>(undefined);
   const initial = useRef({ fontSize, dark, wrap, sideBySide });
   useEffect(() => {
-    told.current = { onSave, onStats, onLanguage };
+    told.current = { onSave, onStats, onLanguage, onMention };
   });
   const store = 'store' in modified ? modified.store : undefined;
   if (store) registerDocuments(store);
@@ -481,6 +521,9 @@ export function Compare({
     made
       .getModifiedEditor()
       .addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => told.current.onSave?.());
+    mentionOffered.current = offerMention(made.getModifiedEditor(), (lines) =>
+      told.current.onMention?.(lines),
+    );
     const counted = made.onDidUpdateDiff(() => {
       let added = 0;
       let removed = 0;
@@ -500,6 +543,7 @@ export function Compare({
       sized.disconnect();
       made.dispose();
       editor.current = undefined;
+      mentionOffered.current = undefined;
     };
   }, []);
   useEffect(() => {
@@ -552,5 +596,10 @@ export function Compare({
     });
     editor.current?.getModifiedEditor().updateOptions({ readOnly: readOnly || !file });
   }, [fontSize, wrap, sideBySide, readOnly, file]);
+  // Only an open file's lines are there to mention: text of a commit stands for no file as it is.
+  const mentions = Boolean(onMention && file);
+  useEffect(() => {
+    mentionOffered.current?.set(mentions);
+  }, [mentions]);
   return <div ref={host} className={HOST} data-surface="monaco-diff" />;
 }

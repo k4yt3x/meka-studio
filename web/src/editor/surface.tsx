@@ -1,5 +1,6 @@
 import { lazy, Suspense, type RefObject } from 'react';
 import { Loading } from '../components/common';
+import type { LineTarget } from '../files/paths';
 import type { EditorStore, OpenFile } from './store';
 
 /** What an editor takes: the file to show, kept in the store's documents. */
@@ -25,6 +26,12 @@ export interface SurfaceProps {
   onLanguage: (name: string) => void;
   /** Told how the file indents, as "Spaces: 4" or "Tab size: 4", where the editor knows. */
   onIndentation: (text: string) => void;
+  /**
+   * Told the lines to mention in the message, the selection's or the cursor's, as the editor's
+   * right-click menu asks; without it the menu does not offer to. A touch screen's editor has no
+   * such menu.
+   */
+  onMention?: ((lines: LineTarget) => void) | undefined;
 }
 
 /** What a comparison shows on its right: an open file, still to edit unless read only, or text. */
@@ -58,6 +65,8 @@ export interface CompareProps {
   onStats?: ((added: number, removed: number) => void) | undefined;
   /** Told the language the two are highlighted as, by its name, once that is known. */
   onLanguage?: ((name: string) => void) | undefined;
+  /** As {@link SurfaceProps.onMention}, for the right where it is an open file: its lines. */
+  onMention?: ((lines: LineTarget) => void) | undefined;
 }
 
 // Each is loaded the first time a file opens: Monaco where there is a mouse, CodeMirror on a touch

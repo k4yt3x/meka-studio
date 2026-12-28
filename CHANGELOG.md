@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Right-clicking in the editor offers Mention in Message, which adds the file's path and lines.
+- An @ button over an open file mentions it in the message.
+
 ### Changed
 
+- The … menu over an open tab leaves Pin and the close options to the tab's own menu.
 - Schedules folds a long prompt, and a gate's long command, to its first lines, with Show more.
 - The desktop app opens on the session you had open last, not on a new conversation.
 

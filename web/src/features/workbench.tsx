@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import * as ContextMenu from '@radix-ui/react-context-menu';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
@@ -44,7 +44,7 @@ import { useTextZoom } from '../components/text-zoom';
 import { appleKeyboard, shortcutHint } from '../components/shortcut-keys';
 import { useShortcut } from '../components/use-shortcut';
 import { dragRegion } from '../components/title-bar';
-import { focusMessage, mentionPath, useWorkspace } from '../components/workspace';
+import { focusMessage, mentionLines, mentionPath, useWorkspace } from '../components/workspace';
 import { useRuntime, useSettings } from '../connections/context';
 import { fileIconName, iconUrl } from '../files/icons';
 import {
@@ -56,6 +56,7 @@ import {
   rawUrl,
   relative,
   separator,
+  type LineTarget,
 } from '../files/paths';
 import { useFolderWatches } from '../files/watch';
 import { useEditorStore, useEditorZoom } from '../editor/use-editor';
@@ -270,16 +271,8 @@ export function Workbench({
   );
   const active = tabs.active ? store.file(tabs.active) : undefined;
   const activeCommit = tabs.active ? commitOf(tabs.active) : undefined;
-  const items = (key: string, { Item, Separator }: MenuParts) => {
-    const terminal = terminalOf(key);
-    const commit = commitOf(key);
-    const file = fileOf(key);
-    const path =
-      terminal !== undefined
-        ? store.terminal(terminal)?.cwd
-        : commit
-          ? join(commit.repo, commit.path)
-          : key;
+  /** What a menu holds of the tab `key` itself: keeping it open, pinning it, and closing. */
+  const tabItems = (key: string, { Item }: MenuParts) => {
     const pinned = isPinned(tabs, key);
     const others = tabs.keys.filter((each) => each !== key);
     return (
@@ -323,7 +316,25 @@ export function Workbench({
           <CopyX size={14} />
           Close all
         </Item>
-        <Separator className="menu-separator" />
+      </>
+    );
+  };
+  /**
+   * What a menu holds of what the tab `key` shows. `mention` is whether mentioning a file is among
+   * it: not in a bar's menu while the bar has a button for that.
+   */
+  const shownItems = (key: string, { Item }: MenuParts, mention: boolean) => {
+    const terminal = terminalOf(key);
+    const commit = commitOf(key);
+    const file = fileOf(key);
+    const path =
+      terminal !== undefined
+        ? store.terminal(terminal)?.cwd
+        : commit
+          ? join(commit.repo, commit.path)
+          : key;
+    return (
+      <>
         {terminal !== undefined && workspace?.openTerminal && (
           <Item className="menu-item" onSelect={() => workspace.openTerminal?.()}>
             <Plus size={14} />
@@ -331,7 +342,7 @@ export function Workbench({
             <span className="menu-item-hint">{shortcutHint('newTerminal')}</span>
           </Item>
         )}
-        {file !== undefined && workspace && (
+        {mention && file !== undefined && workspace && (
           <Item className="menu-item" onSelect={() => workspace.mention(mentionPath(file))}>
             <AtSign size={14} />
             Mention in message
@@ -368,6 +379,16 @@ export function Workbench({
       </>
     );
   };
+  /** A tab's own menu, and a phone's, which has no tabs to open one on. */
+  const items = (key: string, parts: MenuParts) => (
+    <>
+      {tabItems(key, parts)}
+      <parts.Separator className="menu-separator" />
+      {shownItems(key, parts, true)}
+    </>
+  );
+  /** The "…" menu of the bar over what the tab `key` shows. */
+  const more = (key: string, mention = false) => shownItems(key, DropdownMenu, mention);
   return (
     <section className="code-pane" data-layout={full ? 'full' : 'column'} aria-label="Workbench">
       {full ? (
@@ -504,7 +525,7 @@ export function Workbench({
           name={terminalName(id)}
           shown={tabs.active === terminalTab(id)}
           fontSize={terminalZoom ?? terminalFontSize}
-          items={items}
+          more={more}
           onZoom={setTerminalZoom}
           onEnded={ended}
         />
@@ -515,7 +536,7 @@ export function Workbench({
           store={store}
           file={active}
           full={full}
-          items={items}
+          more={more}
           fontSize={fontSize}
           onZoom={zoomBy}
         />
@@ -525,7 +546,7 @@ export function Workbench({
           key={tabs.active}
           store={store}
           commit={activeCommit}
-          items={items}
+          more={more}
           fontSize={fontSize}
           onZoom={zoomBy}
         />
@@ -773,6 +794,39 @@ function PhoneBar({
   );
 }
 
+/**
+ * Whether a bar has room for one more icon button beside its tools, the one marked
+ * `data-gives-way` left out as it is the one asked about: read as the bar, given the ref returned,
+ * or its path changes width, the path being what the tools leave room for.
+ */
+function useRoomInBar() {
+  const [room, setRoom] = useState(true);
+  const follow = useCallback((bar: HTMLDivElement | null) => {
+    if (!bar) return;
+    const measure = () => {
+      const style = getComputedStyle(bar);
+      const gap = parseFloat(style.columnGap) || 0;
+      let taken = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+      // The last of the tools is the "…" button, as wide as any icon button of the bar.
+      let button = 0;
+      for (const each of bar.children) {
+        if (each.classList.contains('code-file-path') || each.hasAttribute('data-gives-way'))
+          continue;
+        button = each.getBoundingClientRect().width + gap;
+        taken += button;
+      }
+      setRoom(taken + button <= bar.clientWidth);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(bar);
+    const path = bar.querySelector('.code-file-path');
+    if (path) observer.observe(path);
+    return () => observer.disconnect();
+  }, []);
+  return [follow, room] as const;
+}
+
 /** The "…" menu over what a tab shows. */
 function MoreMenu({ label, children }: { label: string; children: ReactNode }) {
   const collisionPadding = useOverlayPadding();
@@ -804,7 +858,7 @@ function TerminalBody({
   name,
   shown,
   fontSize,
-  items,
+  more,
   onZoom,
   onEnded,
 }: {
@@ -813,7 +867,8 @@ function TerminalBody({
   name: string;
   shown: boolean;
   fontSize: number;
-  items: (key: string, parts: MenuParts) => ReactNode;
+  /** What the bar's "…" menu holds for a tab. */
+  more: (key: string) => ReactNode;
   onZoom: (size: number | undefined) => void;
   onEnded: (id: string, body: HTMLElement | null) => void;
 }) {
@@ -825,7 +880,7 @@ function TerminalBody({
         <span className="code-file-path" title={cwd}>
           {`\u200e${cwd}\u200e`}
         </span>
-        <MoreMenu label={`More for ${name}`}>{items(terminalTab(id), DropdownMenu)}</MoreMenu>
+        <MoreMenu label={`More for ${name}`}>{more(terminalTab(id))}</MoreMenu>
       </div>
       <TerminalView
         id={id}
@@ -870,7 +925,7 @@ function EditorBody({
   store,
   file,
   full,
-  items,
+  more,
   fontSize,
   onZoom,
 }: {
@@ -878,10 +933,13 @@ function EditorBody({
   file: OpenFile;
   /** Over the whole screen, with the phone's bar, which saves. */
   full: boolean;
-  items: (key: string, parts: MenuParts) => ReactNode;
+  /** What the bar's "…" menu holds for a tab, with mentioning the file if `mention`. */
+  more: (key: string, mention: boolean) => ReactNode;
   fontSize: number;
   onZoom: (step: -1 | 0 | 1) => void;
 }) {
+  const workspace = useWorkspace();
+  const [followBar, mentionFits] = useRoomInBar();
   const coarse = useMediaQuery('(pointer: coarse)');
   // The editor loaded first stays, holding the files' changes, even if the pointer changes.
   const touch = store.documents ? store.documents.touch : coarse;
@@ -914,11 +972,17 @@ function EditorBody({
   if (!showsComparison && stats) setStats(undefined);
   const toggleWrap = () => runtime.storage.editorWordWrap(!wrap);
   const save = () => void store.save(file.path);
+  const mentionOf = workspace
+    ? (lines: LineTarget) => workspace.mention(mentionLines(file.path, lines))
+    : undefined;
   // A file put back after a reload is read as it shows.
   useEffect(() => store.wake(file.path), [store, file.path]);
-  /** The file's bar, with what is shown's own tools after its path. */
+  /**
+   * The file's bar, with what is shown's own tools after its path, then the button that mentions
+   * the file, which is in the "…" menu instead where the bar has no room for it.
+   */
   const bar = (tools?: ReactNode) => (
-    <div className="code-file-bar">
+    <div ref={followBar} className="code-file-bar">
       <span className="code-file-path" title={file.path}>
         {/* Marks hold the path's slashes in place, as it is cut short from its start. */}
         {`\u200e${file.path}\u200e`}
@@ -976,7 +1040,19 @@ function EditorBody({
           {file.saving ? <LoaderCircle size={15} className="spin" /> : <Save size={15} />}
         </Button>
       )}
-      <MoreMenu label={`More for ${file.name}`}>{items(file.path, DropdownMenu)}</MoreMenu>
+      {workspace && mentionFits && (
+        <Button
+          size="icon"
+          variant="ghost"
+          aria-label="Mention in message"
+          title="Mention in message"
+          data-gives-way
+          onClick={() => workspace.mention(mentionPath(file.path))}
+        >
+          <AtSign size={15} />
+        </Button>
+      )}
+      <MoreMenu label={`More for ${file.name}`}>{more(file.path, !mentionFits)}</MoreMenu>
     </div>
   );
   if (file.state === 'loading')
@@ -1003,6 +1079,7 @@ function EditorBody({
       setStats((before) =>
         before?.[0] === added && before[1] === removed ? before : [added, removed],
       ),
+    onMention: mentionOf,
     touch,
   };
   if (gone)
@@ -1069,6 +1146,7 @@ function EditorBody({
           language={chosenLanguage}
           onLanguage={setHighlighted}
           onIndentation={setIndentation}
+          onMention={mentionOf}
           onCursor={(line, column) =>
             setCursor((at) => (at?.line === line && at.column === column ? at : { line, column }))
           }
@@ -1278,13 +1356,14 @@ function CompareTools({
 function CommitBody({
   store,
   commit,
-  items,
+  more,
   fontSize,
   onZoom,
 }: {
   store: EditorStore;
   commit: CommitFile;
-  items: (key: string, parts: MenuParts) => ReactNode;
+  /** What the bar's "…" menu holds for a tab. */
+  more: (key: string) => ReactNode;
   fontSize: number;
   onZoom: (step: -1 | 0 | 1) => void;
 }) {
@@ -1308,7 +1387,7 @@ function CommitBody({
           {`\u200e${commit.path}\u200e`}
         </span>
         <CompareTools stats={stats} controlsRef={controlsRef} touch={touch} />
-        <MoreMenu label={`More for ${name}`}>{items(commitTab(commit), DropdownMenu)}</MoreMenu>
+        <MoreMenu label={`More for ${name}`}>{more(commitTab(commit))}</MoreMenu>
       </div>
       <CommittedCompare
         name={name}

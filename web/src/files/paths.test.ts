@@ -10,6 +10,7 @@ import {
   movedTo,
   parent,
   relative,
+  selectedLines,
   toolPath,
   within,
 } from './paths';
@@ -102,6 +103,14 @@ it('says where a path is within a folder as git writes it', () => {
   expect(relative('/r2/a.rs', '/r')).toBeUndefined();
   expect(relative('C:\\r\\src\\a.rs', 'C:\\r')).toBe('src/a.rs');
   expect(relative('C:\\a.rs', 'C:\\')).toBe('a.rs');
+});
+
+it('takes the lines a selection covers, none of a line it only reaches the start of', () => {
+  expect(selectedLines(7, 7, 1)).toEqual({ line: 7 });
+  expect(selectedLines(7, 7, 30)).toEqual({ line: 7 });
+  expect(selectedLines(7, 12, 4)).toEqual({ line: 7, end: 12 });
+  expect(selectedLines(7, 12, 1)).toEqual({ line: 7, end: 11 });
+  expect(selectedLines(7, 8, 1)).toEqual({ line: 7 });
 });
 
 it('finds where a link points among the files', () => {

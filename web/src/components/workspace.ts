@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef } from 'react';
 import type { CommitFile, Opening } from '../editor/store';
+import type { LineTarget } from '../files/paths';
 
 /**
  * What a session's workspace offers what is shown in it: Files, opened at a path, the workbench,
@@ -83,4 +84,12 @@ export function findInConversation() {
 /** A path as it is added to a message: quoted when it holds white space. */
 export function mentionPath(path: string): string {
   return /\s/.test(path) ? `\`${path}\`` : path;
+}
+
+/**
+ * Lines of the file `path` as they are added to a message: the path, then the line, or the first
+ * and the last of several, as `src/a.rs:10-20`.
+ */
+export function mentionLines(path: string, { line, end }: Pick<LineTarget, 'line' | 'end'>) {
+  return mentionPath(`${path}:${line}${end !== undefined && end > line ? `-${end}` : ''}`);
 }
