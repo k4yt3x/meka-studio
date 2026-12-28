@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `title` and `logo` in the config give a Meka Studio its own name and logo, to tell it from others.
 
+### Changed
+
+- Expand thinking as it streams is on by default.
+
 ### Fixed
 
 - The logo heading the folded sidebar is as wide as it is tall.

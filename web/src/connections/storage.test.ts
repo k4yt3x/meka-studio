@@ -47,6 +47,17 @@ it('defaults to saving no data and reads older settings without their connection
   expect(snapshot).not.toHaveProperty('turnNotifications');
 });
 
+it('expands thinking as it streams unless that was turned off', () => {
+  const kept = (settings?: object) => {
+    const local = storage();
+    if (settings) local.setItem('meka-studio:v1:settings', JSON.stringify(settings));
+    return new BrowserStorage(local).getSnapshot().expandThinking;
+  };
+  expect(kept()).toBe(true);
+  expect(kept({ version: 1, theme: 'dark' })).toBe(true);
+  expect(kept({ version: 1, expandThinking: false })).toBe(false);
+});
+
 it('takes shared preferences from Meka Studio, checked, and leaves this device’s own alone', () => {
   const local = storage();
   const adapter = new BrowserStorage(local);

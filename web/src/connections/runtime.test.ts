@@ -282,7 +282,7 @@ it('takes the preferences Meka Studio kept, and saves changes for every device o
         value: {
           showTurnContext: true,
           foldSteps: true,
-          expandThinking: false,
+          expandThinking: true,
           inAppNotifications: true,
           completionSound: true,
           providerOrder: { accounts: [], profiles: [] },

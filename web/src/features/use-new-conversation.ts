@@ -71,7 +71,8 @@ export function useNewConversation(onCreated: (id: string) => void) {
         ...(settings.permission ? { permission: settings.permission } : {}),
         ...(settings.approvals ? { approvals: settings.approvals === 'true' } : {}),
         capabilities: {
-          // Reasoning renders collapsed, so there is no reason to withhold it from this client.
+          // Reasoning folds to a line once it is done, so there is no reason to withhold it from
+          // this client.
           supports_reasoning_stream: true,
           // This client can always answer approvals; whether calls ask is the approval mode's
           // choice. Declining here would only refuse calls while the attending feed reconnects.
