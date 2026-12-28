@@ -27,7 +27,7 @@ import {
   RefreshCw,
   Share as Export,
 } from 'lucide-react';
-import { download, segment, sessionPath, type Schema } from '../api/client';
+import { ApiError, download, segment, sessionPath, type Schema } from '../api/client';
 import {
   useCan,
   useConnection,
@@ -60,7 +60,7 @@ import {
 } from '../session/hooks';
 import { isSessionRunning, type SessionState } from '../session/controller';
 import { compactionNote } from '../session/compaction';
-import { useLocation, useParams } from '@tanstack/react-router';
+import { useLocation, useNavigate, useParams } from '@tanstack/react-router';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { SwitchField } from '../components/ui/switch';
@@ -1555,5 +1555,43 @@ export function SessionRoute() {
       : undefined,
   );
   if (left && sessionId !== left) setLeft(undefined);
-  return <SessionsPage id={sessionId === left ? undefined : sessionId} page={page} />;
+  const id = sessionId === left ? undefined : sessionId;
+  const { storage } = useRuntime();
+  const connection = useConnection().connection?.id;
+  useEffect(() => {
+    if (connection && id) storage.keepLastSession(connection, id);
+  }, [storage, connection, id]);
+  return <SessionsPage id={id} page={page} />;
+}
+
+/**
+ * The address of the session this browser had open last, where the desktop app opens its window:
+ * on to that session, or to a new conversation when there is none or Meka no longer has it. Where
+ * it goes takes this address's place in the history.
+ */
+export function LastSessionRoute() {
+  const { api, connection } = useConnection();
+  const { storage } = useRuntime();
+  const navigate = useNavigate();
+  const last = connection && storage.lastSession(connection.id);
+  useEffect(() => {
+    const leaving = new AbortController();
+    const open = (id: string | undefined) => {
+      if (leaving.signal.aborted) return;
+      void (id
+        ? navigate({ to: '/sessions/$sessionId', params: { sessionId: id }, replace: true })
+        : navigate({ to: '/sessions', replace: true }));
+    };
+    if (!api || !last) open(undefined);
+    else
+      api.get(sessionPath(last), undefined, leaving.signal).then(
+        () => open(last),
+        // Only Meka's word that it is gone gives the session up: its page tells of any other
+        // failure, and offers to try again.
+        (error: unknown) =>
+          open(error instanceof ApiError && error.status === 404 ? undefined : last),
+      );
+    return () => leaving.abort();
+  }, [api, last, navigate]);
+  return null;
 }

@@ -289,16 +289,30 @@ it('forgets the account’s drafts and seen sessions, keeping this device’s se
   store.saveWorkspace('s1', { tabs: ['/a.ts'] });
   store.saveEditorView('/a.ts', { line: 3 });
   store.saveFoldedGroups('meka-studio', ['pinned']);
+  store.keepLastSession('meka-studio', 's1');
   store.forgetAccount();
   const kept = [...Array(local.length).keys()].map((index) => local.key(index));
   expect(kept).toEqual(['meka-studio:v1:settings']);
   expect(new BrowserStorage(local).getSnapshot().dataSaver).toBe(true);
   store.saveDraft('meka-studio', 's1', 'late');
   store.saveWorkspace('s1', { tabs: ['/late.ts'] });
+  store.keepLastSession('meka-studio', 's1');
   expect(local.length).toBe(1);
   store.keepAccount();
   store.saveDraft('meka-studio', 's1', 'kept again');
   expect(store.draft('meka-studio', 's1')?.text).toBe('kept again');
+});
+
+it('keeps the session open last for each connection, whichever tab opened it', () => {
+  const local = storage();
+  const a = new BrowserStorage(local);
+  expect(a.lastSession('meka-studio')).toBeUndefined();
+  a.keepLastSession('meka-studio', 's1');
+  const b = new BrowserStorage(local);
+  expect(b.lastSession('meka-studio')).toBe('s1');
+  b.keepLastSession('meka-studio', 's2');
+  expect(a.lastSession('meka-studio')).toBe('s2');
+  expect(a.lastSession('other')).toBeUndefined();
 });
 
 it('keeps the session list’s groups folded for each connection, stable between changes', () => {

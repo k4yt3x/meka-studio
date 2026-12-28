@@ -1839,10 +1839,11 @@ async fn desktop_studio(
     };
     let wrong = send(&router, enter("not-the-ticket")).await;
     assert_eq!(wrong.status(), StatusCode::SEE_OTHER);
+    assert_eq!(wrong.headers()[header::LOCATION], "/#/sessions/last");
     assert!(!wrong.headers().contains_key(header::SET_COOKIE));
     let entered = send(&router, enter(&ticket)).await;
     assert_eq!(entered.status(), StatusCode::SEE_OTHER);
-    assert_eq!(entered.headers()[header::LOCATION], "/");
+    assert_eq!(entered.headers()[header::LOCATION], "/#/sessions/last");
     let cookie = entered.headers()[header::SET_COOKIE]
         .to_str()
         .unwrap()

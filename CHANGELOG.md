@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Schedules folds a long prompt, and a gate's long command, to its first lines, with Show more.
+- The desktop app opens on the session you had open last, not on a new conversation.
 
 ## [0.54.0] - 2026-12-28
 

@@ -2,6 +2,9 @@ import { lazy } from 'react';
 export const SessionRoute = lazy(() =>
   import('./sessions').then((module) => ({ default: module.SessionRoute })),
 );
+export const LastSessionRoute = lazy(() =>
+  import('./sessions').then((module) => ({ default: module.LastSessionRoute })),
+);
 export const ResourcesPage = lazy(() =>
   import('./resources').then((module) => ({ default: module.ResourcesPage })),
 );

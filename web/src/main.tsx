@@ -9,7 +9,7 @@ import {
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app';
-import { SessionRoute } from './features/pages';
+import { LastSessionRoute, SessionRoute } from './features/pages';
 import { SettingsRoute } from './features/settings-dialog';
 import { SIDEBAR_PAGES } from './features/sidebar-pages';
 import type { SettingsSection } from './components/settings-control';
@@ -58,9 +58,15 @@ const sessionRoute = createRoute({
   path: '/sessions/$sessionId',
   component: SessionRoute,
 });
+const lastSessionRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/sessions/last',
+  component: LastSessionRoute,
+});
 const routes = [
   indexRoute,
   sessionsRoute,
+  lastSessionRoute,
   sessionRoute,
   // The sidebar's pages share the sessions' component too, so the sidebar stays as they change.
   ...SIDEBAR_PAGES.map(({ path }) =>

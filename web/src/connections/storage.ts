@@ -221,6 +221,8 @@ const EDITOR_VIEWS = PREFIX + 'editor-views';
 const EDITOR_VIEW_LIMIT = 200;
 /** The session list's groups folded, for each connection, by `src/features/session-groups.ts`. */
 const FOLDED_GROUPS = PREFIX + 'folded-groups:';
+/** The session open last here, for each connection, which the address `/sessions/last` opens. */
+const LAST_SESSION = PREFIX + 'last-session:';
 const noneFolded: readonly string[] = [];
 function strings(value: unknown): string[] {
   return Array.isArray(value)
@@ -430,11 +432,15 @@ export class BrowserStorage {
   };
   /** Follows changes other tabs make; returns how to stop. */
   attach() {
-    // What is open, kept for a reload, changes as often as a tab shows: no other tab reads it.
+    // What is open, kept for a reload, and the session open last change as often as a tab shows
+    // them: no other tab follows either.
     const listener = (event: StorageEvent) => {
       if (
         !event.key ||
-        (event.key.startsWith(PREFIX) && event.key !== WORKSPACES && event.key !== EDITOR_VIEWS)
+        (event.key.startsWith(PREFIX) &&
+          event.key !== WORKSPACES &&
+          event.key !== EDITOR_VIEWS &&
+          !event.key.startsWith(LAST_SESSION))
       )
         this.refresh();
     };
@@ -442,9 +448,10 @@ export class BrowserStorage {
     return () => window.removeEventListener('storage', listener);
   }
   /**
-   * Forgets what this browser kept of the account, its drafts, which sessions were seen, the
-   * session list's groups folded and the files and folders open, and keeps nothing more of it until
-   * {@link keepAccount}: a draft saved as the page leaves the account is not written back.
+   * Forgets what this browser kept of the account, its drafts, which sessions were seen and which
+   * was open last, the session list's groups folded and the files and folders open, and keeps
+   * nothing more of it until {@link keepAccount}: a draft saved as the page leaves the account is
+   * not written back.
    */
   forgetAccount() {
     this.keeping = false;
@@ -462,6 +469,7 @@ export class BrowserStorage {
         key.startsWith(PREFIX + 'draft') ||
         key.startsWith(PREFIX + 'seen:') ||
         key.startsWith(FOLDED_GROUPS) ||
+        key.startsWith(LAST_SESSION) ||
         key === WORKSPACES ||
         key === EDITOR_VIEWS
       )
@@ -740,6 +748,15 @@ export class BrowserStorage {
     if (!this.keeping) return;
     this.write(FOLDED_GROUPS + connectionId, groups.length ? JSON.stringify(groups) : null);
     this.emit();
+  }
+  /** The session this browser had open last on `connectionId`, if it keeps one. */
+  lastSession(connectionId: string): string | undefined {
+    return this.read(LAST_SESSION + connectionId) || undefined;
+  }
+  /** Keeps `sessionId` as the session this browser had open last on `connectionId`. */
+  keepLastSession(connectionId: string, sessionId: string) {
+    if (!this.keeping || this.lastSession(connectionId) === sessionId) return;
+    this.write(LAST_SESSION + connectionId, sessionId);
   }
   /** What `place` had open in the workbench, Files and the side panel, as last kept. */
   workspace(place: string): SavedWorkspace | undefined {

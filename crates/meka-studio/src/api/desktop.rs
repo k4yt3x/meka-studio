@@ -30,6 +30,10 @@ fn host(app: &App) -> ApiResult<&Arc<dyn Host>> {
     Ok(&desktop(app)?.host)
 }
 
+/// The interface's address of the session the window had open last, or of a new conversation when
+/// it has none: where the app's window opens.
+const LAST_SESSION: &str = "/#/sessions/last";
+
 /// The ticket the desktop app opens its window with.
 #[derive(Debug, Deserialize)]
 pub(crate) struct EnterQuery {
@@ -53,11 +57,11 @@ pub(crate) async fn enter(
     // A ticket used already goes on all the same: the window holds the sign-in it was for.
     Ok(match desktop(&app)?.redeem(&query.ticket) {
         Some(token) => (StatusCode::SEE_OTHER, [
-            (header::LOCATION, "/".to_owned()),
+            (header::LOCATION, LAST_SESSION.to_owned()),
             (header::SET_COOKIE, app.auth.session_cookie(&token)),
         ])
             .into_response(),
-        None => (StatusCode::SEE_OTHER, [(header::LOCATION, "/")]).into_response(),
+        None => (StatusCode::SEE_OTHER, [(header::LOCATION, LAST_SESSION)]).into_response(),
     })
 }
 
