@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Schedules folds a long prompt, and a gate's long command, to its first lines, with Show more.
+
 ## [0.54.0] - 2026-12-28
 
 ### Added

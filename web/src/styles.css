@@ -1850,8 +1850,13 @@ pre.bounded {
 .schedule-card > .plain-text {
   margin: 18px 0;
 }
-/* The tool's name and a fold's button match the card's text, which `.panel > p` sizes. */
-.task-card > :is(header, .folded-text-toggle) {
+/* A prompt that folds is as far from its button as a task's text is from its own. */
+.schedule-card > .plain-text:has(+ .folded-text-toggle) {
+  margin-bottom: 10px;
+}
+/* A task's tool name and a fold's button match a card's text, which `.panel > p` sizes. */
+.task-card > header,
+.panel > .folded-text-toggle {
   font-size: 0.85rem;
 }
 .task-label {

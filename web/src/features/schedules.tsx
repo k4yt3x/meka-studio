@@ -10,6 +10,7 @@ import {
   Empty,
   ErrorNotice,
   Field,
+  FoldedText,
   Json,
   Loading,
   Timestamp,
@@ -58,7 +59,7 @@ export function SchedulesPage({ sessionId }: { sessionId?: string }) {
               </h2>
               {schedule.gate && <span className="badge">Gated</span>}
             </header>
-            <p className="plain-text">{schedule.prompt}</p>
+            <FoldedText text={schedule.prompt} className="plain-text" />
             <dl className="facts">
               <dt>Next occurrence</dt>
               <dd>
@@ -82,7 +83,9 @@ export function SchedulesPage({ sessionId }: { sessionId?: string }) {
                   <strong>
                     {schedule.gate.kind} gate · {schedule.gate.when}
                   </strong>
-                  <p>{schedule.gate.check ?? 'Gate details are withheld without sessions:r.'}</p>
+                  <FoldedText
+                    text={schedule.gate.check ?? 'Gate details are withheld without sessions:r.'}
+                  />
                 </div>
               </div>
             )}
