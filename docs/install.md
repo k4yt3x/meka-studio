@@ -123,6 +123,7 @@ Copy [`config/meka-studio.toml`](../config/meka-studio.toml) to `~/.config/meka-
 - `meka.url`: Meka's loopback address.
 - `meka.token_file`: the token file from step 2, which Meka Studio reads again every minute and whenever Meka refuses the token, so changing it needs no restart. Or write the token itself as `meka.token`; Meka Studio then warns unless only its owner can read the config.
 - `push.subject`: a `mailto:` or `https:` address push services can reach you at. Apple refuses anything else. Without it, push notifications are off.
+- `title` and `logo`: what this Meka Studio is called, and its logo in place of Meka's, to tell one Meka Studio from another. Write them above `[meka]`, with the other settings that stand outside a section. They show in the browser's tab, in the sidebar and where it is installed, and the title on the sign-in page and over a notification of a session with no title. The logo is a square PNG, 192 pixels a side or more and 1 MiB at most. A page open since before a change shows it after a reload, and an app installed before keeps its name and icon until the browser reads them again; on an iPhone, remove it and add it to the Home Screen again.
 
 Check it:
 

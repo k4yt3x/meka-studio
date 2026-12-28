@@ -1,7 +1,7 @@
 import { PanelLeftOpen, Plus, Search, Settings, UserRound } from 'lucide-react';
 import { useConnection, useDesktopApp } from '../connections/context';
 import { Button } from '../components/ui/button';
-import { MekaLogo } from '../components/layout';
+import { Logo } from '../components/layout';
 import { useOpenSettings } from '../components/settings-control';
 import { shortcutAttribute, shortcutHint } from '../components/shortcut-keys';
 import { SIDEBAR_PAGES, type SidebarPage } from './sidebar-pages';
@@ -39,7 +39,7 @@ export function SidebarRail({
         aria-controls="session-list"
         onClick={onExpand}
       >
-        <MekaLogo />
+        <Logo />
         <PanelLeftOpen size={18} aria-hidden="true" />
       </Button>
       {SIDEBAR_PAGES.filter((each) => !each.scope || info?.scopes.includes(each.scope)).map(

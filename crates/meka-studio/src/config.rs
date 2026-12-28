@@ -1,6 +1,7 @@
 //! The config file, `~/.config/meka-studio/config.toml`, beside Meka's
-//! `~/.config/meka/config.toml`: where Meka Studio listens and is reached, how it reaches Meka,
-//! what push notifications are sent as, and the terminal's settings. Paths may start with `~/`.
+//! `~/.config/meka/config.toml`: where Meka Studio listens and is reached, what it is called and
+//! its logo, how it reaches Meka, what push notifications are sent as, and the terminal's settings.
+//! Paths may start with `~/`.
 
 use std::{
     net::{IpAddr, SocketAddr},
@@ -14,6 +15,9 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 use utoipa::ToSchema;
 
+/// What Meka Studio is called, unless the config says otherwise.
+const DEFAULT_TITLE: &str = "Meka Studio";
+
 /// How long a terminal nobody has used lives on, unless the config says otherwise.
 const DEFAULT_TERMINAL_IDLE: Duration = Duration::from_secs(24 * 60 * 60);
 
@@ -26,6 +30,8 @@ struct RawConfig {
     #[serde(default)]
     trusted_proxies: Vec<String>,
     state_dir: Option<String>,
+    title: Option<String>,
+    logo: Option<String>,
     meka: RawMeka,
     /// Gone: Files browses anywhere, opening at a session's folder. Read only to say so.
     files: Option<toml::Value>,
@@ -92,6 +98,11 @@ pub(crate) struct Config {
     pub(crate) trusted_proxies: Vec<IpNet>,
     /// Where Meka Studio keeps its database.
     pub(crate) state_dir: PathBuf,
+    /// What this Meka Studio is called: in the browser's tab, heading the sidebar, and where it is
+    /// installed.
+    pub(crate) title: String,
+    /// The PNG that is its logo, in place of Meka's.
+    pub(crate) logo: Option<PathBuf>,
     /// How Meka Studio reaches Meka.
     pub(crate) meka: MekaConfig,
     /// Who push notifications come from, as Apple and the other push services want to be told.
@@ -195,6 +206,14 @@ impl Config {
             Some(dir) => expand(&dir)?,
             None => default_state_dir()?,
         };
+        let title = match raw.title {
+            Some(title) if title.trim().is_empty() => {
+                bail!("title is empty; leave it out to be called {DEFAULT_TITLE}")
+            }
+            Some(title) => title.trim().to_owned(),
+            None => DEFAULT_TITLE.to_owned(),
+        };
+        let logo = raw.logo.as_deref().map(expand).transpose()?;
         let meka_url = origin(&raw.meka.url, "meka.url")?;
         if raw.files.is_some() {
             bail!(
@@ -233,6 +252,8 @@ impl Config {
             public_origin,
             trusted_proxies,
             state_dir,
+            title,
+            logo,
             meka: MekaConfig {
                 url: meka_url,
                 token: match (raw.meka.token, raw.meka.token_file) {
@@ -275,6 +296,8 @@ impl Config {
             public_origin: origin(&format!("http://{listen}"), "listen")?,
             trusted_proxies: Vec::new(),
             state_dir,
+            title: DEFAULT_TITLE.to_owned(),
+            logo: None,
             meka: MekaConfig {
                 url: origin(meka_url.as_str(), "meka.url")?,
                 token: MekaToken::Inline(meka_token),
@@ -446,6 +469,25 @@ mod tests {
         assert!(config.terminal.enabled);
         assert_eq!(config.terminal.idle_timeout, DEFAULT_TERMINAL_IDLE);
         assert!(config.push_subject.is_none());
+        assert_eq!(config.title, "Meka Studio");
+        assert!(config.logo.is_none());
+    }
+
+    #[test]
+    fn a_title_and_a_logo_are_taken_and_an_empty_title_refused() {
+        let named = MINIMAL.replace(
+            "state_dir",
+            "title = \" Lab \"\nlogo = \"/etc/meka-studio/logo.png\"\nstate_dir",
+        );
+        let config = Config::parse(&named).unwrap();
+        assert_eq!(config.title, "Lab");
+        assert_eq!(
+            config.logo.as_deref(),
+            Some(Path::new("/etc/meka-studio/logo.png"))
+        );
+        let empty = MINIMAL.replace("state_dir", "title = \"  \"\nstate_dir");
+        let error = format!("{:#}", Config::parse(&empty).unwrap_err());
+        assert!(error.contains("title is empty"), "{error}");
     }
 
     #[test]
@@ -508,6 +550,11 @@ mod tests {
             .join("\n");
         let config = Config::parse(&uncommented).unwrap();
         assert_eq!(config.trusted_proxies.len(), 2);
+        assert_eq!(config.title, "Meka Studio");
+        assert_eq!(
+            config.logo,
+            Some(home().unwrap().join(".config/meka-studio/logo.png"))
+        );
         assert!(config.push_subject.is_some());
         assert_eq!(
             config.terminal.shell,

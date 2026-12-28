@@ -120,6 +120,12 @@ fn check(config: &Config, path: &std::path::Path) -> anyhow::Result<()> {
         );
     }
     println!("State in {}", config.state_dir.display());
+    println!("Called {}", config.title);
+    match (&config.logo, crate::web::Brand::open(config)) {
+        (Some(logo), Ok(_)) => println!("  logo read from {}", logo.display()),
+        (_, Err(error)) => println!("  Problem: {error:#}"),
+        (None, Ok(_)) => {}
+    }
     println!("Meka at {}", config.meka.url);
     match (config.meka_token(), &config.meka.token) {
         (Ok(_), MekaToken::Inline(_)) => println!("  token given in the config"),

@@ -1624,6 +1624,59 @@ async fn every_answer_says_which_start_and_interface_it_is_from() {
 }
 
 #[tokio::test]
+async fn a_browser_is_given_the_title_and_logo_of_the_config_before_anyone_signs_in() {
+    let (meka, _seen) = stand_in_meka().await;
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("token"), TOKEN).unwrap();
+    let logo = crate::web::png(512, 512);
+    std::fs::write(dir.path().join("logo.png"), &logo).unwrap();
+    std::fs::write(dir.path().join("wide.png"), crate::web::png(512, 256)).unwrap();
+    let studio = async |logo: &str| {
+        let config = Config::parse(&format!(
+            "title = \"Lab\"\nlogo = '{0}/{logo}'\nlisten = \"127.0.0.1:0\"\npublic_origin = \"{ORIGIN}\"\nstate_dir = '{0}/state'\n[meka]\nurl = \"http://{meka}\"\ntoken_file = '{0}/token'\n",
+            dir.path().display()
+        ))
+        .unwrap();
+        App::open(config, Store::in_memory().unwrap()).await
+    };
+    for unusable in ["wide.png", "missing.png"] {
+        let error = format!("{:#}", studio(unusable).await.err().unwrap());
+        assert!(
+            error.contains(&format!("{unusable} cannot be used")),
+            "{error}"
+        );
+    }
+    let router = router(&studio("logo.png").await.unwrap()).unwrap();
+    let get = |path: &str| send(&router, request("GET", path).body(Body::empty()).unwrap());
+    let drawn = get("/logo.png").await;
+    assert_eq!(drawn.status(), StatusCode::OK);
+    assert_eq!(drawn.headers()[header::CONTENT_TYPE], "image/png");
+    let tag = drawn.headers()[header::ETAG].clone();
+    assert_eq!(drawn.into_body().collect().await.unwrap().to_bytes(), logo);
+    let held = request("GET", "/logo.png")
+        .header(header::IF_NONE_MATCH, tag)
+        .body(Body::empty())
+        .unwrap();
+    assert_eq!(send(&router, held).await.status(), StatusCode::NOT_MODIFIED);
+    if !crate::web::is_built() {
+        return;
+    }
+    let page = get("/").await.into_body().collect().await.unwrap();
+    let page = String::from_utf8(page.to_bytes().to_vec()).unwrap();
+    assert!(page.contains("<title>Lab</title>"), "{page}");
+    assert!(page.contains("rel=\"icon\" type=\"image/png\" href=\"/logo.png\""));
+    let manifest = get("/manifest.webmanifest").await;
+    assert_eq!(
+        manifest.headers()[header::CONTENT_TYPE],
+        "application/manifest+json"
+    );
+    let manifest = json(manifest).await;
+    assert_eq!(manifest["name"], "Lab");
+    assert_eq!(manifest["icons"][0]["src"], "logo.png");
+    assert_eq!(manifest["icons"][0]["sizes"], "512x512");
+}
+
+#[tokio::test]
 async fn signing_a_device_out_ends_its_open_streams() {
     let (_app, router, _, _dir) = meka_studio().await;
     let cookie = sign_in(&router).await;

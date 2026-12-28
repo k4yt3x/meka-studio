@@ -3,6 +3,7 @@ import { useConnection, useDesktopApp, useRuntime } from '../connections/context
 import { useAction } from '../components/actions';
 import { Button } from '../components/ui/button';
 import { ErrorNotice, Loading } from '../components/common';
+import { studioTitle } from '../components/brand';
 import { MekaStudioLink } from '../components/layout';
 import { OpenFolderButton, RestartMekaButton } from './desktop';
 
@@ -20,7 +21,7 @@ export function Unavailable() {
   return (
     <main className="welcome unavailable">
       <section className="connection-card" aria-label="Meka is unavailable">
-        <h1>Meka Studio</h1>
+        <h1>{studioTitle()}</h1>
         {state.busy ? (
           <Loading label="Connecting to Meka…" />
         ) : (

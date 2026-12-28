@@ -200,7 +200,7 @@ pub(crate) async fn test_notification(
     _signed: Signed,
 ) -> ApiResult<StatusCode> {
     host(&app)?.notify(Notification {
-        title: "Meka Studio".to_owned(),
+        title: app.config.title.clone(),
         body: crate::push::PushKind::Test.words().to_owned(),
         session: None,
     });

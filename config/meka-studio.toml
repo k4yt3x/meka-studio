@@ -15,6 +15,12 @@ public_origin = "https://meka.example.com"
 # Where the database is kept; on Windows %LOCALAPPDATA%\meka-studio unless set.
 #state_dir = "~/.local/state/meka-studio"
 
+# What this Meka Studio is called: in the browser's tab, the sidebar, and where it is installed.
+#title = "Meka Studio"
+
+# Its logo, in place of Meka's: a square PNG, 192 pixels a side or more.
+#logo = "~/.config/meka-studio/logo.png"
+
 [meka]
 # Meka's address, on loopback.
 url = "http://127.0.0.1:8080"

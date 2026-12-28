@@ -13,6 +13,7 @@ import { SessionRoute } from './features/pages';
 import { SettingsRoute } from './features/settings-dialog';
 import { SIDEBAR_PAGES } from './features/sidebar-pages';
 import type { SettingsSection } from './components/settings-control';
+import { studioTitle } from './components/brand';
 import { ConnectionRuntime } from './connections/runtime';
 import { browserStorage } from './connections/storage';
 import 'katex/contrib/copy-tex';
@@ -36,7 +37,7 @@ const rootRoute = createRootRoute({
   notFoundComponent: () => (
     <div className="page">
       <h1>Page not found</h1>
-      <a href="#/">Return to Meka Studio</a>
+      <a href="#/">Return to {studioTitle()}</a>
     </div>
   ),
 });

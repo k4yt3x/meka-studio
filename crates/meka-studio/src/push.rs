@@ -160,6 +160,8 @@ pub(crate) struct Push {
     key: SecretKey,
     public: String,
     subject: Option<String>,
+    /// What this Meka Studio is called.
+    title: String,
     store: Store,
     meka: Arc<Meka>,
     watching: Arc<Watching>,
@@ -194,6 +196,7 @@ impl Push {
             key,
             public,
             subject: config.push_subject.clone(),
+            title: config.title.clone(),
             store,
             meka,
             watching,
@@ -234,7 +237,7 @@ impl Push {
             return Err(PushError::Gone);
         }
         let mut message = message.clone();
-        message.title = shortened(&message.title);
+        message.title = heading(&message.title, &self.title);
         let message = &message;
         let receiver = crypto::Receiver::from_base64(&subscription.p256dh, &subscription.auth)?;
         let body = crypto::encrypt(
@@ -298,11 +301,7 @@ impl Push {
             && !window_holds_back(&self.watching, &desktop.device, session, message.kind)
         {
             desktop.host.notify(Notification {
-                title: if message.title.trim().is_empty() {
-                    "Meka Studio".to_owned()
-                } else {
-                    shortened(&message.title)
-                },
+                title: heading(&message.title, &self.title),
                 body: message.kind.words().to_owned(),
                 session: message.session.clone(),
             });
@@ -572,6 +571,16 @@ impl Push {
     }
 }
 
+/// What heads a notification of a session titled `title`: that, cut to fit, or for a session with
+/// no title, `studio`, what this Meka Studio is called.
+fn heading(title: &str, studio: &str) -> String {
+    if title.trim().is_empty() {
+        studio.to_owned()
+    } else {
+        shortened(title)
+    }
+}
+
 /// `title`, cut to [`MAX_TITLE_CHARS`].
 fn shortened(title: &str) -> String {
     if title.chars().count() <= MAX_TITLE_CHARS {
@@ -807,6 +816,14 @@ mod tests {
             "s2",
             PushKind::Approval
         ));
+    }
+
+    #[test]
+    fn a_session_with_no_title_is_headed_by_what_meka_studio_is_called() {
+        assert_eq!(heading("Fix the build", "Lab"), "Fix the build");
+        assert_eq!(heading(" ", "Lab"), "Lab");
+        let long = "x".repeat(MAX_TITLE_CHARS + 5);
+        assert_eq!(heading(&long, "Lab").chars().count(), MAX_TITLE_CHARS);
     }
 
     #[test]

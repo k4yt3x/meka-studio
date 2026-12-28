@@ -7,6 +7,7 @@ import { Unavailable } from './features/unavailable';
 import { sameItems, useSessionSelector } from './session/hooks';
 import { Button } from './components/ui/button';
 import { ErrorNotice, Loading } from './components/common';
+import { studioTitle } from './components/brand';
 import { ConnectionBanner } from './components/connection-banner';
 import { trackFocusInput } from './components/focus-input';
 import { NotificationToasts } from './notifications/toasts';
@@ -196,8 +197,8 @@ function Workspace() {
           <Unavailable />
         ) : (
           <main className="welcome">
-            <section className="connection-card" aria-label="Meka Studio">
-              <h1>Meka Studio</h1>
+            <section className="connection-card" aria-label={studioTitle()}>
+              <h1>{studioTitle()}</h1>
               {state.error ? (
                 <>
                   <ErrorNotice error={new Error(state.error)} />

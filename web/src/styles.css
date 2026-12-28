@@ -2570,9 +2570,16 @@ progress:where(:not([data-surface^='monaco'] *))::-moz-progress-bar {
   display: flex;
   align-items: center;
   gap: 9px;
+  /* A title longer than its row is cut, and what follows it in the row stays whole. */
+  min-width: 0;
   font-size: 1rem;
   font-weight: 650;
   letter-spacing: -0.04em;
+}
+.brand-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* The pages of what the agent works with, a row each, lined up with the sessions' marks. */
 .sidebar-pages {
@@ -2641,15 +2648,17 @@ progress:where(:not([data-surface^='monaco'] *))::-moz-progress-bar {
     color: var(--text);
   }
 }
-.meka-logo {
+.brand-logo {
   flex-shrink: 0;
   width: 22px;
   height: 22px;
+  /* As wide as it is tall in the folded sidebar's button too, which is narrower inside. */
+  max-width: none;
   border-radius: 5px;
 }
 /* Folded, the logo heads the column, and opens it: pointed at, it shows so. */
 .sidebar-rail-logo > svg,
-.sidebar-rail-logo:is(:hover, :focus-visible) > .meka-logo {
+.sidebar-rail-logo:is(:hover, :focus-visible) > .brand-logo {
   display: none;
 }
 .sidebar-rail-logo:is(:hover, :focus-visible) > svg {

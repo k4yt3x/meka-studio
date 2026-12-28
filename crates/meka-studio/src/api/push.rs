@@ -149,7 +149,7 @@ pub(crate) async fn test_push(State(app): State<App>, signed: Signed) -> ApiResu
         .send(&subscription, &Message {
             kind: PushKind::Test,
             session: None,
-            title: "Meka Studio".to_owned(),
+            title: app.config.title.clone(),
             badge: None,
         })
         .await?;

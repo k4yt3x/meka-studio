@@ -157,7 +157,7 @@ Whatever it is set to, Meka Studio compresses what it sends, reads only the mess
 
 ## iPhone and iPad
 
-In Safari, use **Share → Add to Home Screen**. Leave **Open as Web App** enabled if shown. Meka Studio opens with the Meka icon and its own app window. It still needs a network connection to load and reach Meka.
+In Safari, use **Share → Add to Home Screen**. Leave **Open as Web App** enabled if shown. Meka Studio opens with its icon, Meka's unless [the config gives a logo](install.md#3-configure-meka-studio), and its own app window. It still needs a network connection to load and reach Meka.
 
 Sign in inside the installed app: its storage is separate from Safari's. Turn on push notifications there; iOS offers them only to the Home Screen app, and asks for permission when you turn them on. iOS suspends the app when you switch away, which closes its live connection; push notifications still arrive, and coming back reconnects. See [WebKit's notes on Home Screen web apps](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/).
 

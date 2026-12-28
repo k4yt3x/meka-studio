@@ -36,8 +36,8 @@ self.addEventListener('push', (event) => {
     body: words[kind],
     tag: session ? 'meka-studio:' + session : 'meka-studio:' + kind,
     data: { session },
-    icon: new URL('meka-192.png', scope).href,
-    badge: new URL('meka-192.png', scope).href,
+    icon: new URL('logo.png', scope).href,
+    badge: new URL('logo.png', scope).href,
   });
   const badge =
     typeof message.badge === 'number' && 'setAppBadge' in self.navigator

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.54.0] - 2026-12-28
+
+### Added
+
+- `title` and `logo` in the config give a Meka Studio its own name and logo, to tell it from others.
+
+### Fixed
+
+- The logo heading the folded sidebar is as wide as it is tall.
+
 ## [0.53.0] - 2026-12-27
 
 ### Added
@@ -1065,7 +1075,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Light and dark themes, narrow layouts, and collapsible, resizable session panels.
 - Hosting at the root or a subpath, with GitHub Pages deployment on version tags.
 
-[Unreleased]: https://github.com/k4yt3x/meka-studio/compare/0.53.0...HEAD
+[Unreleased]: https://github.com/k4yt3x/meka-studio/compare/0.54.0...HEAD
+[0.54.0]: https://github.com/k4yt3x/meka-studio/compare/0.53.0...0.54.0
 [0.53.0]: https://github.com/k4yt3x/meka-studio/compare/0.52.0...0.53.0
 [0.52.0]: https://github.com/k4yt3x/meka-studio/compare/0.51.1...0.52.0
 [0.51.1]: https://github.com/k4yt3x/meka-studio/compare/0.51.0...0.51.1

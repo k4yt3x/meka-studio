@@ -4,7 +4,7 @@ use std::{future::Future, net::SocketAddr, ops::Deref, sync::Arc, time::Duration
 
 use axum::{
     Router,
-    extract::{Request, State},
+    extract::{FromRef, Request, State},
     http::{Method, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -31,7 +31,7 @@ use crate::{
     push::Push,
     store::Store,
     terminal::Terminals,
-    web::{self, SecurityHeaders},
+    web::{self, Brand, SecurityHeaders},
 };
 
 /// The largest request body Meka takes, and so the largest passed to it.
@@ -43,6 +43,8 @@ const SWEEP_EVERY: Duration = Duration::from_secs(60 * 60);
 /// Everything a request may need.
 pub(crate) struct AppInner {
     pub(crate) config: Config,
+    /// What this Meka Studio is called, and its logo.
+    pub(crate) brand: Brand,
     pub(crate) store: Store,
     pub(crate) auth: Auth,
     pub(crate) meka: Arc<Meka>,
@@ -65,6 +67,12 @@ impl Deref for App {
 
     fn deref(&self) -> &Self::Target {
         &self.0
+    }
+}
+
+impl FromRef<App> for Brand {
+    fn from_ref(app: &App) -> Self {
+        app.brand.clone()
     }
 }
 
@@ -111,6 +119,7 @@ impl App {
         auth: Auth,
         desktop: Option<Desktop>,
     ) -> anyhow::Result<Self> {
+        let brand = Brand::open(&config)?;
         let meka = Meka::new(&config)?;
         let watching = Arc::new(Watching::default());
         let files = Files::new(store.clone());
@@ -126,6 +135,7 @@ impl App {
         .await?;
         Ok(Self(Arc::new(AppInner {
             config,
+            brand,
             store,
             auth,
             meka,

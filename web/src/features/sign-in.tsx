@@ -4,6 +4,7 @@ import { useConnection, useRuntime } from '../connections/context';
 import { useAction } from '../components/actions';
 import { Button } from '../components/ui/button';
 import { ErrorNotice, Field, Loading } from '../components/common';
+import { studioTitle } from '../components/brand';
 import { MekaStudioLink } from '../components/layout';
 import { isProblem, type Gateway } from '../api/gateway';
 import {
@@ -80,8 +81,8 @@ export function SignIn() {
   }
   return (
     <main className="welcome">
-      <section className="connection-card" aria-label="Sign in to Meka Studio">
-        <h1>Meka Studio</h1>
+      <section className="connection-card" aria-label={`Sign in to ${studioTitle()}`}>
+        <h1>{studioTitle()}</h1>
         {state.notice && (
           <p className="muted" role="status">
             {state.notice}

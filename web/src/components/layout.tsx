@@ -1,3 +1,5 @@
+import { studioTitle } from './brand';
+
 export function MekaStudioLink() {
   return (
     <a href="https://github.com/k4yt3x/meka-studio" target="_blank" rel="noreferrer noopener">
@@ -6,20 +8,23 @@ export function MekaStudioLink() {
   );
 }
 
-/** Meka's logo, as its app icon draws it; beside its name, it says nothing more. */
-export function MekaLogo() {
-  return <img className="meka-logo" src={`${import.meta.env.BASE_URL}meka-192.png`} alt="" />;
+/**
+ * This Meka Studio's logo: Meka's, as its app icon draws it, unless its config gives one of its
+ * own. Beside the title, it says nothing more.
+ */
+export function Logo() {
+  return <img className="brand-logo" src={`${import.meta.env.BASE_URL}logo.png`} alt="" />;
 }
 
 /**
- * Meka Studio's logo and name, as they head the sidebar, or the window's title bar where the page
- * draws it.
+ * This Meka Studio's logo and title, as they head the sidebar, or the window's title bar where
+ * the page draws it.
  */
 export function Brand() {
   return (
     <span className="brand">
-      <MekaLogo />
-      Meka Studio
+      <Logo />
+      <span className="brand-title">{studioTitle()}</span>
     </span>
   );
 }
