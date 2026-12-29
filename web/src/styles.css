@@ -75,6 +75,11 @@
   --app-top: calc(var(--viewport-top) + var(--app-inset-top));
   --app-height: calc(var(--viewport-height) - var(--app-inset-top) - var(--safe-bottom));
   --app-width: calc(100vw - var(--safe-left) - var(--safe-right));
+  /* As tall as a picture, a video or a diagram in a message shows: two thirds of the window, or
+     on a short window what the header and the message box leave of it, so that it is in sight
+     whole with the words around it. The window's height, not the conversation's, which changes
+     as a message is written. */
+  --picture-height: max(160px, min(66vh, 100vh - 260px));
   --danger: #b42332;
   --warning: #97620c;
   --success: #2f855a;
@@ -4897,16 +4902,18 @@ summary.compaction-rule:hover::after {
 .dark .edit-line > span:not(.edit-sign) {
   color: var(--shiki-dark) !important;
 }
+/* A picture in a message, a person's, the agent's or a tool's, shows as large as it is, within
+   the width of the words and the height pictures keep to. */
 .attachment {
   display: block;
   width: fit-content;
-  max-width: min(100%, 420px);
+  max-width: 100%;
   margin: 12px 0;
 }
 .attachment img {
   border: 1px solid var(--border);
   border-radius: 8px;
-  max-height: 400px;
+  max-height: var(--picture-height);
   object-fit: contain;
   width: auto;
   height: auto;
@@ -4914,6 +4921,50 @@ summary.compaction-rule:hover::after {
 }
 .attachment-unavailable {
   margin: 12px 0;
+}
+/* A file a message shows in place, among its words: a picture or a player, its caption under. */
+.embed {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  max-width: 100%;
+  margin: 4px 0;
+  vertical-align: top;
+}
+/* The frame is the button's, so that the picture within is as large as it says it is. */
+.embed > .attachment {
+  max-width: 100%;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.embed > .attachment img {
+  border: 0;
+  border-radius: 0;
+}
+.embed video {
+  max-width: 100%;
+  max-height: var(--picture-height);
+  border-radius: 8px;
+}
+/* A picture's or a video's own size, once known, stated: an SVG may state none of its own and
+   would take no room, and a video takes another until it is read. */
+.embed > .attachment img,
+.embed video {
+  width: min(calc(var(--width) * 1px), calc(var(--picture-height) * var(--width) / var(--height)));
+  aspect-ratio: var(--width) / var(--height);
+}
+.embed audio {
+  width: 360px;
+  max-width: 100%;
+}
+/* The caption is the message's words, and takes its size from them, as the rest of it does. */
+.embed-caption {
+  color: var(--muted);
+  font-size: 0.85em;
+  line-height: 1.5;
 }
 .composer-dock {
   position: sticky;
@@ -6109,7 +6160,7 @@ body:has(.settings-dialog[data-state='open']) .approval-tray {
   max-width: 100%;
   height: auto;
   margin: 0 auto;
-  max-height: 520px;
+  max-height: var(--picture-height);
   object-fit: contain;
 }
 .diagram-status {
@@ -6178,38 +6229,79 @@ body:has(.settings-dialog[data-state='open']) .approval-tray {
 .diagram-preview:hover .diagram-expand {
   opacity: 1;
 }
+/* An image or a diagram in full has the whole window, dimmed and out of focus behind it; its name
+   and its controls float over the window's edges, each on a ground of its own, since the image
+   may be moved under them. */
 .dialog-content.media-dialog {
-  display: flex;
-  flex-direction: column;
-  width: calc(var(--app-width) - 48px);
-  height: calc(var(--app-height) - 48px);
+  width: var(--app-width);
+  height: var(--app-height);
   max-width: none;
   max-height: none;
   overflow: hidden;
-  padding: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  /* Dim enough that the window stays out of the image's way where a browser draws no blur. */
+  background: color-mix(in srgb, #000 64%, transparent);
+  box-shadow: none;
+  backdrop-filter: blur(16px);
 }
 .media-dialog .dialog-heading {
+  position: absolute;
+  inset: 12px 12px auto;
+  z-index: 1;
+  margin: 0;
+  /* Between what it holds, the pointer is the image's, or closes it. */
+  pointer-events: none;
+}
+.media-dialog .dialog-heading > * {
+  pointer-events: auto;
+}
+.media-dialog .dialog-heading h2,
+.media-dialog .dialog-heading-actions,
+.media-dialog .dialog-heading > .button,
+.media-toolbar,
+.media-viewer-status {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+  box-shadow: 0 6px 24px #0000004d;
+  backdrop-filter: blur(12px);
+}
+.media-dialog .dialog-heading h2 {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 14px;
+  font-size: 0.88rem;
+  line-height: 44px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The buttons keep to the right where no name stands at the left. */
+.media-dialog .dialog-heading-actions,
+.media-dialog .dialog-heading > .button {
   flex: 0 0 auto;
-  margin: 0 0 4px;
-  padding-left: 8px;
+  margin-left: auto;
+}
+.media-dialog .dialog-heading .button,
+.media-toolbar .button {
+  min-width: 44px;
+  min-height: 44px;
 }
 .media-viewer {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-height: 0;
+  position: absolute;
+  inset: 0;
 }
 .media-toolbar {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  z-index: 1;
   display: flex;
-  flex: 0 0 auto;
   align-items: center;
-  justify-content: center;
-  gap: 4px;
-  margin-bottom: 8px;
-}
-.media-toolbar .button {
-  min-height: 44px;
-  min-width: 44px;
+  gap: 2px;
+  max-width: calc(100% - 24px);
+  transform: translateX(-50%);
 }
 .media-toolbar .button:not(.button-icon) {
   padding-inline: 10px;
@@ -6226,18 +6318,19 @@ body:has(.settings-dialog[data-state='open']) .approval-tray {
   font-variant-numeric: tabular-nums;
 }
 .media-canvas {
-  position: relative;
-  flex: 1;
-  min-height: 0;
+  position: absolute;
+  inset: 0;
   overflow: hidden;
   touch-action: none;
   overscroll-behavior: contain;
   user-select: none;
-  border-radius: var(--radius-card);
 }
 .media-canvas:focus-visible {
+  outline: none;
+}
+.media-canvas:focus-visible img {
   outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
-  outline-offset: -2px;
+  outline-offset: 3px;
 }
 .media-canvas[data-pannable='true'] {
   cursor: grab;
@@ -6245,24 +6338,25 @@ body:has(.settings-dialog[data-state='open']) .approval-tray {
 .media-canvas[data-dragging='true'] {
   cursor: grabbing;
 }
+/* The page's own ground shows through where the image is clear, as it does in the conversation:
+   a diagram drawn for it, or a logo, would not read against the dimmed window. */
 .media-canvas img {
   position: absolute;
   top: 0;
   left: 0;
   display: block;
   max-width: none;
+  border-radius: 4px;
+  background: var(--bg);
+  box-shadow: 0 16px 60px #00000080;
 }
 .media-viewer-status {
-  flex: 1;
-  display: grid;
-  place-items: center;
-}
-@media (max-width: 600px) {
-  .dialog-content.media-dialog {
-    width: calc(var(--app-width) - 16px);
-    height: calc(var(--app-height) - 16px);
-    padding: 12px;
-  }
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  margin: 0;
+  padding: 10px 16px;
+  transform: translate(-50%, -50%);
 }
 
 .dark .badge.success {

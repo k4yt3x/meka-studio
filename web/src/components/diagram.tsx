@@ -99,7 +99,12 @@ export function Diagram({ source }: { source: string }) {
         kind="diagram"
         image={
           current?.url && current.size
-            ? { url: current.url, title: current.title ?? 'Mermaid diagram', size: current.size }
+            ? {
+                url: current.url,
+                title: current.title ?? 'Mermaid diagram',
+                size: current.size,
+                scalable: true,
+              }
             : undefined
         }
         status={current?.error ? 'Diagram preview unavailable.' : 'Rendering diagram…'}

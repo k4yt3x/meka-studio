@@ -14,6 +14,7 @@ import {
   recoverableSubmissions,
   resendable,
   responseActivityIndicator,
+  resultLayout,
   resultParts,
   shownItems,
   shows,
@@ -1040,6 +1041,37 @@ it('shows a tool’s result with what Meka wrote into it as notes, and a large o
     { kind: 'text', text: 'ok' },
     { kind: 'loaded', name: 'mcp__docs__search' },
   ]);
+});
+
+it('lays a tool’s result out with its pictures outside the boxes that scroll what it says', () => {
+  const picture = (hash: string) => ({ type: 'image', media_type: 'image/png', hash }) as const;
+  const text = (words: string) => ({ type: 'text', text: words }) as const;
+  // A picture alone is no box at all.
+  expect(resultLayout([{ type: 'image_caption', caption: 'Image: a.png' }, picture('a')])).toEqual([
+    { kind: 'image', hash: 'a' },
+  ]);
+  // What is said before, between and after pictures is a box each, in the order it came.
+  expect(
+    resultLayout([
+      text('before'),
+      { type: 'harness_note', note: 'noted', text: '[Meka] noted' },
+      picture('a'),
+      picture('b'),
+      text('after'),
+    ]),
+  ).toEqual([
+    {
+      kind: 'box',
+      parts: [
+        { kind: 'text', text: 'before' },
+        { kind: 'note', text: 'noted' },
+      ],
+    },
+    { kind: 'image', hash: 'a' },
+    { kind: 'image', hash: 'b' },
+    { kind: 'box', parts: [{ kind: 'text', text: 'after' }] },
+  ]);
+  expect(resultLayout([])).toEqual([]);
 });
 
 it('sends a message again with its images by hash, or not at all if one has none', () => {

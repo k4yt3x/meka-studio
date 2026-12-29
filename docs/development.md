@@ -60,7 +60,7 @@ Its tests run the API in process against a stand-in Meka, terminals against `/bi
 
 Review the desktop app by running it with `XDG_CONFIG_HOME` and `XDG_DATA_HOME` pointing at a scratch folder on Linux, under Xvfb where there is no display. Review browser behavior and live workflows manually against a disposable Meka, through Meka Studio: signing in with a password and a passkey; messages, approvals, and recovery when Meka or Meka Studio restarts; Files and the terminal in a session, and Meka's status in Settings; rich content, keyboard access, and narrow layouts. Chromium's virtual authenticator, through the DevTools protocol's `WebAuthn` domain, stands in for a passkey.
 
-The [architecture](architecture.md) explains component boundaries and state invariants. [Schema tooling](api/README.md) describes API type generation. Keep the architecture and [API support reference](api-coverage.md) aligned with behavior changes, and keep credentials and local review artifacts out of version control.
+The [architecture](architecture.md) explains component boundaries and state invariants. [Schema tooling](api/README.md) describes API type generation. Keep the architecture and [API support reference](api-coverage.md) aligned with behavior changes, and [what the agent is told about the display](agent-display.md) with what Markdown draws; keep credentials and local review artifacts out of version control.
 
 ## Releases
 

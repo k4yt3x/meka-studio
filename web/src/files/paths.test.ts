@@ -123,6 +123,14 @@ it('finds where a link points among the files', () => {
   expect(fileLink('src/a.rs#L10-L20', base)?.lines).toEqual({ line: 10, end: 20 });
   expect(fileLink('src/a.rs#L10C4', base)?.lines).toEqual({ line: 10, column: 4 });
   expect(fileLink('a.c:5:0', base)?.lines).toEqual({ line: 5 });
+  // A range as a mention of lines writes it, which an agent answering one writes back.
+  expect(fileLink('src/a.rs:10-20', base)).toEqual({
+    path: '/home/me/project/src/a.rs',
+    folder: false,
+    lines: { line: 10, end: 20 },
+  });
+  expect(fileLink('a.c:7-7', base)?.lines).toEqual({ line: 7 });
+  expect(fileLink('a.c:9-3', base)?.lines).toEqual({ line: 9 });
   expect(fileLink('a.c#L0', base)?.lines).toBeUndefined();
   expect(fileLink('a.c:12:3', base)).toEqual({
     path: '/home/me/project/a.c',

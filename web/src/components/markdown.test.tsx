@@ -107,6 +107,26 @@ it('composes with tables, math, admonitions, and the existing HTML and URL restr
   expect(html).not.toMatch(/<script|javascript:/);
 });
 
+it('draws no HTML: a tag goes and its words stay, and a block goes with all it holds', () => {
+  const html = render(
+    [
+      'Water is H<sub>2</sub>O, <b>bold</b> <img src="https://example.invalid/x.png" onerror="alert(1)"> end.',
+      '',
+      '<details>',
+      '<summary>More</summary>',
+      'Hidden words.',
+      '</details>',
+      '',
+      '<iframe src="https://example.invalid/"></iframe>',
+      '',
+      'After.',
+    ].join('\n'),
+  );
+  expect(html).toContain('Water is H2O, bold  end.');
+  expect(html).toContain('<p>After.</p>');
+  expect(html).not.toMatch(/<sub|<b>|<img|onerror|<details|<summary|<iframe|Hidden words|More/);
+});
+
 it('opens links to files in the session, found from its folder, and leaves addresses alone', () => {
   const workspace = { folder: '/w' } as Workspace;
   const text = [
@@ -126,8 +146,20 @@ it('opens links to files in the session, found from its folder, and leaves addre
   expect(html).toContain('href="https://example.invalid/a.c" target="_blank"');
   expect(html).toContain('href="#notes"');
   expect(html).not.toContain('javascript:');
-  // Without a session's workspace, a link keeps its address.
-  expect(render('[a](Application/Loader.c#L549)')).toContain(
-    'href="Application/Loader.c#L549" target="_blank"',
+});
+
+it('makes no link of a relative address where there is no session to find a file in', () => {
+  // It would lead to an address of Meka Studio's own, which nothing written here means.
+  const html = render(
+    [
+      '[a file](Application/Loader.c#L549) [its own](/api/files/zip?path=/home)',
+      '![a picture](/api/files/raw?path=/home/a.png) ![shot](shot.png)',
+      '[site](https://example.invalid/a.c) [top](#notes) ![far](https://example.invalid/a.png)',
+    ].join(' '),
   );
+  expect(html).toContain('a file its own a picture shot ');
+  expect(html).not.toMatch(/Loader\.c#|href="\/api|href="shot|<img/);
+  expect(html).toContain('href="https://example.invalid/a.c" target="_blank"');
+  expect(html).toContain('href="#notes"');
+  expect(html).toContain('href="https://example.invalid/a.png" target="_blank"');
 });

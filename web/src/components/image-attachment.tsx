@@ -1,13 +1,4 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-  type SyntheticEvent,
-} from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { imageBlob, retryUnsavedImage } from './image-fetch';
 import { Image as ImageIcon } from 'lucide-react';
@@ -16,19 +7,9 @@ import type { ImageAttachment } from '../session/controller';
 import { ErrorNotice } from './common';
 import { useBlobUrl } from './blob-url';
 import { MediaDialog } from './media-viewer';
-import type { Size } from './media-viewport';
 import { imageFilename, inputImageBlob } from './image-input';
+import { ImageViewerContext, useImageViewer, usePicture, type OpenImage } from './image-viewer';
 import { Button } from './ui/button';
-
-interface OpenImage {
-  blob: Blob;
-  size: Size;
-  title: string;
-  /** Its name, where it has one, which then heads it in full. */
-  name?: string;
-  trigger: HTMLElement;
-}
-const ImageViewerContext = createContext<((image: OpenImage) => void) | undefined>(undefined);
 
 /** Own the open image above message rows so snapshot reconciliation does not close it. */
 export function ImageViewerProvider({
@@ -55,9 +36,18 @@ export function ImageViewerProvider({
         onOpenChange={(value) => {
           if (!value) setSelected(undefined);
         }}
-        image={selected && url ? { url, size: selected.size, title: selected.title } : undefined}
+        image={
+          selected && url
+            ? {
+                url,
+                size: selected.size,
+                title: selected.title,
+                scalable: selected.blob.type === 'image/svg+xml',
+              }
+            : undefined
+        }
         name={selected?.name}
-        download={selected ? imageFilename(selected.blob.type) : undefined}
+        download={selected ? (selected.download ?? imageFilename(selected.blob.type)) : undefined}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           if (trigger.current?.isConnected) trigger.current.focus({ preventScroll: true });
@@ -105,38 +95,6 @@ function ImagePreview({
       <img {...picture} alt={title} loading="lazy" />
     </button>
   );
-}
-
-/** What opens an image in full, from the conversation or the new conversation it is part of. */
-function useImageViewer() {
-  const open = useContext(ImageViewerContext);
-  if (!open) throw new Error('Image previews require ImageViewerProvider.');
-  return open;
-}
-
-/**
- * The picture `blob` holds, as the browser draws it: its address, while one is held, what its
- * `<img>` takes, its size once it has drawn, which opening it in full needs, and whether it is of
- * a format the browser does not draw, as some that Meka converts are.
- */
-function usePicture(blob: Blob) {
-  const url = useBlobUrl(blob);
-  const [loaded, setLoaded] = useState<{ url: string; size: Size }>();
-  const [failed, setFailed] = useState<string>();
-  return {
-    url,
-    size: url && loaded?.url === url ? loaded.size : undefined,
-    undrawn: blob.type === 'application/octet-stream' || (url !== undefined && failed === url),
-    picture: {
-      src: url,
-      onLoad: (event: SyntheticEvent<HTMLImageElement>) => {
-        const { naturalWidth: width, naturalHeight: height } = event.currentTarget;
-        if (url && width > 0 && height > 0) setLoaded({ url, size: { width, height } });
-        else setFailed(url);
-      },
-      onError: () => setFailed(url),
-    },
-  };
 }
 
 /** The bytes of an image attached here, as a picture; told by what they are, not what they say. */

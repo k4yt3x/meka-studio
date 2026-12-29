@@ -6,6 +6,7 @@ export function Dialog({
   open,
   onOpenChange,
   title,
+  titleHidden = false,
   description,
   children,
   wide = false,
@@ -19,6 +20,8 @@ export function Dialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
+  /** Whether the title is only read out, where what the dialog shows needs no name over it. */
+  titleHidden?: boolean;
   description?: string;
   children: ReactNode;
   wide?: boolean;
@@ -52,7 +55,9 @@ export function Dialog({
           }}
         >
           <div className="dialog-heading">
-            <Primitive.Title>{title}</Primitive.Title>
+            <Primitive.Title className={titleHidden ? 'sr-only' : undefined}>
+              {title}
+            </Primitive.Title>
             {headerActions ? (
               <div className="dialog-heading-actions">
                 {headerActions}

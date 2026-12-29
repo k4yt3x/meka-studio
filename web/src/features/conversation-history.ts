@@ -384,6 +384,26 @@ export function resultParts(content: readonly Schema['ToolResultContentView'][])
   });
 }
 
+/** What scrolls in a box within a tool's result: everything it shows but a picture. */
+export type BoxedPart = Exclude<ResultPart, { kind: 'image' }>;
+
+/**
+ * A tool's result as it is laid out: what it says, in boxes that scroll, and each picture between
+ * them, outside any box, where it shows whole as a picture in a message does.
+ */
+export function resultLayout(
+  content: readonly Schema['ToolResultContentView'][],
+): ({ kind: 'box'; parts: BoxedPart[] } | Extract<ResultPart, { kind: 'image' }>)[] {
+  const layout: ReturnType<typeof resultLayout> = [];
+  for (const part of resultParts(content)) {
+    const last = layout.at(-1);
+    if (part.kind === 'image') layout.push(part);
+    else if (last?.kind === 'box') last.parts.push(part);
+    else layout.push({ kind: 'box', parts: [part] });
+  }
+  return layout;
+}
+
 type AgentBlock = Exclude<LiveBlock, { kind: 'submission' | 'message' }>;
 /** Whether an inbox item in the conversation is `submission`, told by its words until it is named. */
 function isItem(submission: Submission, item: Extract<ConversationBlock, { type: 'inbox' }>) {

@@ -12,11 +12,11 @@ export function useRuntime() {
 }
 export function useConnection() {
   const runtime = useRuntime();
-  return useSyncExternalStore(runtime.subscribe, runtime.getSnapshot);
+  return useSyncExternalStore(runtime.subscribe, runtime.getSnapshot, runtime.getSnapshot);
 }
 export function useSettings() {
   const { storage } = useRuntime();
-  return useSyncExternalStore(storage.subscribe, storage.getSnapshot);
+  return useSyncExternalStore(storage.subscribe, storage.getSnapshot, storage.getSnapshot);
 }
 /**
  * A Meka resource. Meka's change feed covers sessions only, so other resources are read again now

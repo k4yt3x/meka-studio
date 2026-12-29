@@ -15,10 +15,22 @@ it('recognizes only the supported admonition markers without dropping their body
         type: 'blockquote',
         children: [{ type: 'paragraph', children: [{ type: 'text', value: 'Ordinary quote.' }] }],
       },
+      // The marker is one alone on its line: with words after it, it is the quote's own words.
+      {
+        type: 'blockquote',
+        children: [
+          {
+            type: 'paragraph',
+            children: [{ type: 'text', value: '[!WARNING] Mind this.\nAnd this.' }],
+          },
+        ],
+      },
     ],
   };
   remarkAdmonitions()(tree);
   expect(tree.children[0]?.data?.hProperties?.['data-alert']).toBe('note');
   expect(JSON.stringify(tree)).toContain('Keep this text.');
   expect(tree.children[1]?.data).toBeUndefined();
+  expect(tree.children[2]?.data).toBeUndefined();
+  expect(JSON.stringify(tree)).toContain('[!WARNING] Mind this.');
 });

@@ -1,4 +1,5 @@
 import {
+  useMemo,
   useState,
   isValidElement,
   memo,
@@ -6,14 +7,15 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
-import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly';
 import remarkGfm from 'remark-gfm';
 import rehypeKatex from 'rehype-katex';
 import { CircleAlert, Info, Lightbulb, OctagonAlert } from 'lucide-react';
-import { fileLink, type FileLink } from '../files/paths';
+import { basename, fileLink, type FileLink } from '../files/paths';
 import { CopyButton, WrapButton } from './common';
 import { Diagram } from './diagram';
+import { FileEmbed } from './file-embed';
 import { MarkdownTable } from './markdown-table';
 import { Checkbox } from './ui/checkbox';
 import { scrollRegion } from './scrolling';
@@ -125,6 +127,17 @@ function FileAnchor({
     </a>
   );
 }
+/**
+ * The address a link or a picture keeps. A file's stays as written, to open in the session; any
+ * other must lead elsewhere, or within the text. A relative one that is no file's would be an
+ * address of Meka Studio's own, which nothing written here means, so it is dropped.
+ */
+function address(url: string, key: string, folder: string | undefined) {
+  if ((key === 'href' || key === 'src') && folder !== undefined && fileLink(url, folder))
+    return url;
+  const safe = defaultUrlTransform(url);
+  return /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(safe) ? safe : '';
+}
 const alertTitles: Record<string, string> = {
   note: 'Note',
   tip: 'Tip',
@@ -132,19 +145,123 @@ const alertTitles: Record<string, string> = {
   warning: 'Warning',
   caution: 'Caution',
 };
+/**
+ * What draws each element of the Markdown shown in `folder`, a session's, if any. The same for as
+ * long as the folder is: an element drawn by another function is another element, which would
+ * lose what it holds, a picture read or a player playing, each time the text grows.
+ */
+function elements(folder: string | undefined): Components {
+  return {
+    pre: FencedBlock,
+    table: MarkdownTable,
+    input: ({ type, checked, 'aria-label': label }) =>
+      type === 'checkbox' ? (
+        <Checkbox checked={Boolean(checked)} disabled aria-label={label} />
+      ) : null,
+    blockquote: ({ children, node }) => {
+      const kind = String(node?.properties['data-alert'] ?? node?.properties.dataAlert ?? '');
+      if (!Object.hasOwn(alertTitles, kind)) return <blockquote>{children}</blockquote>;
+      const Icon =
+        kind === 'tip'
+          ? Lightbulb
+          : kind === 'caution'
+            ? OctagonAlert
+            : kind === 'warning'
+              ? CircleAlert
+              : Info;
+      return (
+        <aside
+          className={`markdown-alert markdown-alert-${kind}`}
+          role="note"
+          aria-label={alertTitles[kind]}
+        >
+          <div className="alert-heading">
+            <Icon size={16} />
+            {alertTitles[kind]}
+          </div>
+          {children}
+        </aside>
+      );
+    },
+    a: ({ children, href, title, id, node }) => {
+      const link = href && folder !== undefined ? fileLink(href, folder) : undefined;
+      if (link)
+        return (
+          <FileAnchor link={link} id={id}>
+            {children}
+          </FileAnchor>
+        );
+      // A link with no address leads nowhere, and shows as its words.
+      if (!href) return <>{children}</>;
+      const fragment = href.startsWith('#');
+      return (
+        <a
+          href={href}
+          title={title}
+          id={id}
+          target={fragment ? undefined : '_blank'}
+          rel={fragment ? undefined : 'noreferrer noopener'}
+          aria-label={node?.properties.dataFootnoteBackref ? 'Back to reference' : undefined}
+          onClick={
+            fragment
+              ? (event) => {
+                  event.preventDefault();
+                  const target = event.currentTarget
+                    .closest('.markdown')
+                    ?.querySelector<HTMLElement>(`[id="${CSS.escape(href?.slice(1) ?? '')}"]`);
+                  target?.scrollIntoView({ block: 'nearest' });
+                  target?.focus({ preventScroll: true });
+                }
+              : undefined
+          }
+        >
+          {children}
+        </a>
+      );
+    },
+    img: ({ src, alt }) => {
+      const link = src && folder !== undefined ? fileLink(src, folder) : undefined;
+      if (link) {
+        // Its name stands in for a caption it lacks, and is no part of the text's words.
+        const anchor = (
+          <FileAnchor link={link} id={undefined}>
+            {alt || <span className="image-link-note">{basename(link.path)}</span>}
+          </FileAnchor>
+        );
+        return link.folder ? (
+          anchor
+        ) : (
+          <FileEmbed path={link.path} caption={alt ?? ''} link={anchor} />
+        );
+      }
+      if (!src) return <>{alt}</>;
+      // A picture elsewhere is never read from there: it is a link to follow.
+      return (
+        <a href={src} target="_blank" rel="noreferrer noopener">
+          {alt}
+          <span className="image-link-note">{alt ? ' ' : 'External image '}(open image)</span>
+        </a>
+      );
+    },
+  };
+}
 export const Markdown = memo(function Markdown({
   text,
   base,
   said,
 }: {
   text: string;
-  /** The folder a relative link to a file starts from; without it, links keep their addresses. */
+  /**
+   * The folder a relative link to a file, or a picture, sound or video shown in place, starts
+   * from; without it, none is a file's.
+   */
   base?: string | undefined;
   /** The history position of the message whose words these are, which finding text goes by. */
   said?: number | undefined;
 }) {
   // Links to files open in the session's workbench, which only a session's workspace has.
   const folder = useWorkspace() ? base : undefined;
+  const components = useMemo(() => elements(folder), [folder]);
   return (
     <div
       className="markdown"
@@ -169,86 +286,8 @@ export const Markdown = memo(function Markdown({
           rehypeMathAccessibility,
         ]}
         skipHtml
-        urlTransform={(url, key) =>
-          key === 'href' && folder !== undefined && fileLink(url, folder)
-            ? url
-            : defaultUrlTransform(url)
-        }
-        components={{
-          pre: FencedBlock,
-          table: MarkdownTable,
-          input: ({ type, checked, 'aria-label': label }) =>
-            type === 'checkbox' ? (
-              <Checkbox checked={Boolean(checked)} disabled aria-label={label} />
-            ) : null,
-          blockquote: ({ children, node }) => {
-            const kind = String(node?.properties['data-alert'] ?? node?.properties.dataAlert ?? '');
-            if (!Object.hasOwn(alertTitles, kind)) return <blockquote>{children}</blockquote>;
-            const Icon =
-              kind === 'tip'
-                ? Lightbulb
-                : kind === 'caution'
-                  ? OctagonAlert
-                  : kind === 'warning'
-                    ? CircleAlert
-                    : Info;
-            return (
-              <aside
-                className={`markdown-alert markdown-alert-${kind}`}
-                role="note"
-                aria-label={alertTitles[kind]}
-              >
-                <div className="alert-heading">
-                  <Icon size={16} />
-                  {alertTitles[kind]}
-                </div>
-                {children}
-              </aside>
-            );
-          },
-          a: ({ children, href, title, id, node }) => {
-            const link = href && folder !== undefined ? fileLink(href, folder) : undefined;
-            if (link)
-              return (
-                <FileAnchor link={link} id={id}>
-                  {children}
-                </FileAnchor>
-              );
-            const fragment = href?.startsWith('#');
-            return (
-              <a
-                href={href}
-                title={title}
-                id={id}
-                target={fragment ? undefined : '_blank'}
-                rel={fragment ? undefined : 'noreferrer noopener'}
-                aria-label={node?.properties.dataFootnoteBackref ? 'Back to reference' : undefined}
-                onClick={
-                  fragment
-                    ? (event) => {
-                        event.preventDefault();
-                        const target = event.currentTarget
-                          .closest('.markdown')
-                          ?.querySelector<HTMLElement>(
-                            `[id="${CSS.escape(href?.slice(1) ?? '')}"]`,
-                          );
-                        target?.scrollIntoView({ block: 'nearest' });
-                        target?.focus({ preventScroll: true });
-                      }
-                    : undefined
-                }
-              >
-                {children}
-              </a>
-            );
-          },
-          img: ({ src, alt }) => (
-            <a href={src} target="_blank" rel="noreferrer noopener">
-              {alt}
-              <span className="image-link-note">{alt ? ' ' : 'External image '}(open image)</span>
-            </a>
-          ),
-        }}
+        urlTransform={(url, key) => address(url, key, folder)}
+        components={components}
       >
         {protectTableMath(text)}
       </ReactMarkdown>

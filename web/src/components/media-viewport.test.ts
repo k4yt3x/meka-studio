@@ -1,21 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import {
+  evenMargins,
   fitMedia,
   MEDIA_ZOOM_STEP,
   pointerGesture,
   updateMediaView,
   wheelZoom,
+  type Margins,
   type MediaView,
   type Size,
 } from './media-viewport';
 
 const large: Size = { width: 3000, height: 2000 };
-const start = (image = large, viewport = { width: 1000, height: 700 }): MediaView =>
+const start = (
+  image = large,
+  viewport = { width: 1000, height: 700 },
+  margins = evenMargins(),
+): MediaView =>
   updateMediaView(
-    { viewport, scale: 1, offset: { x: 0, y: 0 }, fitting: true },
+    { viewport, margins, scale: 1, offset: { x: 0, y: 0 }, fitting: true },
     { type: 'fit' },
     image,
   );
+/** Room kept for a row of controls over the top edge and one over the bottom. */
+const under: Margins = { top: 72, right: 16, bottom: 84, left: 16 };
 
 describe('media viewport', () => {
   it('fits both dimensions, centers the result, and leaves a small viewing gutter', () => {
@@ -79,11 +87,12 @@ describe('media viewport', () => {
 
   it('keeps fit mode responsive and preserves the viewed center when resizing a zoomed view', () => {
     const viewport = { width: 500, height: 500 };
-    const fitted = updateMediaView(start(), { type: 'resize', viewport }, large);
+    const margins = evenMargins();
+    const fitted = updateMediaView(start(), { type: 'resize', viewport, margins }, large);
     expect(fitted.scale).toBeCloseTo(468 / 3000);
     expect(fitted.fitting).toBe(true);
     const zoomed = updateMediaView(start(), { type: 'actual' }, large);
-    const resized = updateMediaView(zoomed, { type: 'resize', viewport }, large);
+    const resized = updateMediaView(zoomed, { type: 'resize', viewport, margins }, large);
     expect(resized.scale).toBe(1);
     expect((250 - resized.offset.x) / resized.scale).toBeCloseTo(
       (500 - zoomed.offset.x) / zoomed.scale,
@@ -108,6 +117,74 @@ describe('media viewport', () => {
       expect([wheelZoom(-notch), wheelZoom(notch)]).toEqual([MEDIA_ZOOM_STEP, 1 / MEDIA_ZOOM_STEP]);
     expect(wheelZoom(-5)).toBeCloseTo(Math.exp(0.05));
     expect(wheelZoom(5) * wheelZoom(-5)).toBeCloseTo(1);
+  });
+
+  it('fits between the controls over the edges, in the middle of the room they leave', () => {
+    const view = start(large, { width: 1000, height: 700 }, under);
+    // The height left, 700 - 72 - 84, is what bounds it, not the width.
+    expect(view.scale).toBeCloseTo(544 / 2000);
+    expect(view.offset.y).toBeCloseTo(72);
+    expect(view.offset.y + 2000 * view.scale).toBeCloseTo(700 - 84);
+    expect(view.offset.x).toBeCloseTo((1000 - 3000 * view.scale) / 2);
+    // One smaller than the room keeps its size, in the room's middle, not the viewport's.
+    const small = { width: 200, height: 100 };
+    const fitted = start(small, { width: 1000, height: 700 }, under);
+    expect(fitted.scale).toBe(1);
+    expect(fitted.offset).toEqual({ x: 400, y: 72 + (544 - 100) / 2 });
+    // The zoom buttons, which name no point, zoom about that middle, and leave it there.
+    const zoomed = updateMediaView(fitted, { type: 'zoom', factor: 2 }, small);
+    expect(zoomed.offset).toEqual({ x: 300, y: 72 + (544 - 200) / 2 });
+    const closer = updateMediaView(view, { type: 'zoom', factor: 2 }, large);
+    const middle = 72 + 544 / 2;
+    expect((middle - closer.offset.y) / closer.scale).toBeCloseTo(
+      (middle - view.offset.y) / view.scale,
+    );
+  });
+
+  it('lets an image larger than the room go under the controls, and every edge come clear', () => {
+    const zoomed = updateMediaView(
+      start(large, { width: 1000, height: 700 }, under),
+      { type: 'actual' },
+      large,
+    );
+    const first = updateMediaView(zoomed, { type: 'pan', delta: { x: 1e6, y: 1e6 } }, large);
+    expect(first.offset).toEqual({ x: 16, y: 72 });
+    const end = updateMediaView(zoomed, { type: 'pan', delta: { x: -1e6, y: -1e6 } }, large);
+    expect(end.offset).toEqual({ x: 1000 - 3000 - 16, y: 700 - 2000 - 84 });
+    // Between the two it is wherever it was moved, the controls over it.
+    const moved = updateMediaView(first, { type: 'pan', delta: { x: -500, y: -300 } }, large);
+    expect(moved.offset).toEqual({ x: -484, y: -228 });
+  });
+
+  it('fits anew as the controls over it take more room or less', () => {
+    const before = start(large, { width: 1000, height: 700 }, under);
+    const viewport = { width: 1000, height: 700 };
+    expect(
+      updateMediaView(before, { type: 'resize', viewport, margins: { ...under } }, large),
+    ).toBe(before);
+    const taller = { ...under, top: 120 };
+    const after = updateMediaView(before, { type: 'resize', viewport, margins: taller }, large);
+    expect(after.scale).toBeCloseTo(496 / 2000);
+    expect(after.offset.y).toBeCloseTo(120);
+    expect(after.fitting).toBe(true);
+  });
+
+  it('fits what is drawn from shapes by enlarging it too, and lets it back to its own size', () => {
+    const diagram = { width: 400, height: 100, scalable: true };
+    const viewport = { width: 1000, height: 700 };
+    const view = start(diagram, viewport, under);
+    // The width left, 1000 - 32, bounds it: 242%, where a picture of that size stays at 100%.
+    expect(view.scale).toBeCloseTo(968 / 400);
+    expect(view.offset.x).toBeCloseTo(16);
+    expect(fitMedia({ width: 400, height: 100 }, viewport, under)).toBe(1);
+    // Never past the most anything is enlarged.
+    expect(fitMedia({ width: 40, height: 10, scalable: true }, viewport, under)).toBe(4);
+    const actual = updateMediaView(view, { type: 'actual' }, diagram);
+    expect(actual.scale).toBe(1);
+    expect(actual.fitting).toBe(false);
+    // Its own size is the least, not the fit, which is larger.
+    expect(updateMediaView(actual, { type: 'zoom', factor: 0.5 }, diagram)).toBe(actual);
+    expect(updateMediaView(actual, { type: 'fit' }, diagram)).toEqual(view);
   });
 
   it('keeps automatic fitting when a gesture cannot move or shrink the fitted image', () => {

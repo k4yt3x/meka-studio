@@ -35,6 +35,7 @@ import { Dialog } from '../components/ui/dialog';
 import type { MenuParts } from '../components/ui/menu';
 import { useAction } from '../components/actions';
 import { ErrorNotice, Field, Loading } from '../components/common';
+import { ImageViewerProvider } from '../components/image-attachment';
 import { Markdown } from '../components/markdown';
 import { copyText } from '../components/clipboard';
 import { useMediaQuery } from '../components/media-query';
@@ -915,7 +916,9 @@ function MarkdownPreview({
   useTextZoom(host, onZoom, { whileOver: true });
   return (
     <div ref={host} className="code-preview" style={{ fontSize }}>
-      <Markdown text={text} base={base} />
+      <ImageViewerProvider onReturnFocus={() => host.current?.focus({ preventScroll: true })}>
+        <Markdown text={text} base={base} />
+      </ImageViewerProvider>
     </div>
   );
 }

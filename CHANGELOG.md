@@ -11,12 +11,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Right-clicking in the editor offers Mention in Message, which adds the file's path and lines.
 - An @ button over an open file mentions it in the message.
+- `![caption](path)` in a reply shows a picture, sound or video on the Meka host in place.
+- A Markdown file's preview shows its pictures, sound and video in place.
+- A link to a file takes a range of lines as `path:10-20`, as a mention of lines writes it.
+- The docs hold the text that tells Meka's agents what the display draws, for its instructions.
 
 ### Changed
 
 - The … menu over an open tab leaves Pin and the close options to the tab's own menu.
 - Schedules folds a long prompt, and a gate's long command, to its first lines, with Show more.
 - The desktop app opens on the session you had open last, not on a new conversation.
+- A picture you sent, or one in a tool's result, shows as large as it is, within the conversation.
+- A diagram in a message is as tall as two thirds of the window at most, where it was 520 pixels.
+- A picture or diagram opened in full floats over the dimmed window, its controls around it.
+- A press beside a picture or diagram opened in full closes it; a diagram is enlarged to fit.
+
+### Fixed
+
+- A relative link in a skill, a memory or the instructions no longer opens a Meka Studio address.
 
 ## [0.54.0] - 2026-12-28
 

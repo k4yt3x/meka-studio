@@ -228,7 +228,10 @@ export interface FileLink {
   path: string;
   /** Whether the link names a folder: it ends in a separator, `.` or `..`. */
   folder: boolean;
-  /** The lines the link points at, written `#L10`, `#L10C4`, `#L10-L20` or `:10` after the path. */
+  /**
+   * The lines the link points at, written `:10`, `:10:4` or `:10-20` after the path, as a mention
+   * of them is, or `#L10`, `#L10C4` or `#L10-L20`.
+   */
   lines?: LineTarget;
 }
 
@@ -287,12 +290,13 @@ export function fileLink(href: string, base: string): FileLink | undefined {
   let lines: LineTarget | undefined;
   // A path before a line holds a `.`, `/` or `\`, which the schemes links use do not: `a.c:10` is a
   // path, and `tel:5550100` stays an address.
-  const suffix = /^(.+?):(\d+)(?::(\d+))?$/.exec(path);
+  const suffix = /^(.+?):(\d+)(?::(\d+)|-(\d+))?$/.exec(path);
   if (suffix?.[1] && /[./\\]/.test(suffix[1])) {
     path = suffix[1];
     lines = {
       line: Number(suffix[2]),
       ...(Number(suffix[3]) > 0 && { column: Number(suffix[3]) }),
+      ...(Number(suffix[4]) > Number(suffix[2]) && { end: Number(suffix[4]) }),
     };
   }
   if (/^[A-Za-z][A-Za-z\d+.-]*:/.test(path) && !isWindows(path)) return undefined;

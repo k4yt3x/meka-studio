@@ -935,6 +935,45 @@ async fn files_list_and_uploads_land_through_the_api() {
             .unwrap()
             .starts_with("attachment")
     );
+    // Asked about without its contents, a file says how long it is and which version of it this
+    // is: the page reads a picture to show in place only once it knows it is worth reading.
+    let about = send(
+        &router,
+        request(
+            "HEAD",
+            &format!("/api/files/raw?path={}", encoded(work.join("a.txt"))),
+        )
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(about.status(), StatusCode::OK);
+    assert_eq!(about.headers().get(header::CONTENT_LENGTH).unwrap(), "5");
+    let version = about.headers().get(header::ETAG).cloned().unwrap();
+    assert!(
+        about
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .is_empty()
+    );
+    std::fs::write(dir.path().join("work/a.txt"), "hello again").unwrap();
+    let changed = send(
+        &router,
+        request(
+            "HEAD",
+            &format!("/api/files/raw?path={}", encoded(work.join("a.txt"))),
+        )
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(changed.headers().get(header::CONTENT_LENGTH).unwrap(), "11");
+    assert_ne!(changed.headers().get(header::ETAG).unwrap(), version);
     // Anywhere the user may read, by a path from home too.
     let listing = send(
         &router,

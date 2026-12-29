@@ -84,6 +84,7 @@ import {
   recoverableSubmissions,
   resendable,
   responseActivityIndicator,
+  resultLayout,
   resultParts,
   saysWords,
   shownItems,
@@ -1965,7 +1966,7 @@ function ContentBlock({
       );
   }
 }
-/** What a tool's result shows: see {@link resultParts}. */
+/** What a tool's result shows: see {@link resultLayout}. */
 function ToolResultContent({
   content,
   sessionId,
@@ -1976,24 +1977,29 @@ function ToolResultContent({
   /** Whether a running turn returned it, whose images may not be saved yet. */
   live?: boolean;
 }) {
-  return (
-    <ToolOutput>
-      {resultParts(content).map((part, index) =>
-        part.kind === 'text' ? (
-          <pre className="plain-text" key={index}>
-            {part.text}
-          </pre>
-        ) : part.kind === 'note' ? (
-          <p className="muted small" key={index}>
-            {part.text}
-          </p>
-        ) : part.kind === 'loaded' ? (
-          <LoadedTool key={index} name={part.name} />
-        ) : (
-          <Attachment key={index} sessionId={sessionId} hash={part.hash} live={live} />
-        ),
-      )}
-    </ToolOutput>
+  const layout = resultLayout(content);
+  // A result that shows nothing is still a result, shown as an empty box.
+  if (!layout.length) return <ToolOutput>{null}</ToolOutput>;
+  return layout.map((group, index) =>
+    group.kind === 'image' ? (
+      <Attachment key={index} sessionId={sessionId} hash={group.hash} live={live} />
+    ) : (
+      <ToolOutput key={index}>
+        {group.parts.map((part, at) =>
+          part.kind === 'text' ? (
+            <pre className="plain-text" key={at}>
+              {part.text}
+            </pre>
+          ) : part.kind === 'note' ? (
+            <p className="muted small" key={at}>
+              {part.text}
+            </p>
+          ) : (
+            <LoadedTool key={at} name={part.name} />
+          ),
+        )}
+      </ToolOutput>
+    ),
   );
 }
 /** A deferred tool the result made callable, which Meka names in place of its schema. */
