@@ -6,7 +6,7 @@ import { ConnectionRuntime } from './runtime';
 import { BrowserStorage } from './storage';
 
 const info: Schema['InfoResponse'] = {
-  version: '0.98.0',
+  version: '0.100.0',
   default_permission: 'read',
   enabled_permissions: ['read'],
   scopes: ['sessions:r', 'sessions:w'],
@@ -102,10 +102,10 @@ it('stays signed in and says why while Meka is unavailable', async () => {
 it('refuses a Meka older than the release supports', async () => {
   const { runtime } = fixture({
     ...signedIn,
-    'GET /meka/v1/info': () => Response.json({ ...info, version: '0.97.3' }),
+    'GET /meka/v1/info': () => Response.json({ ...info, version: '0.99.0' }),
   });
   await runtime.check();
-  expect(runtime.getSnapshot().error).toMatch(/Meka 0\.97\.3.*0\.98\.0 or newer/);
+  expect(runtime.getSnapshot().error).toMatch(/Meka 0\.99\.0.*0\.100\.0 or newer/);
 });
 
 it('goes back to signing in when Meka Studio says the sign-in ended', async () => {
@@ -192,9 +192,9 @@ it('reads what Meka Studio said of itself again once it restarted, not after a l
 
 it.each([
   ['the same', {}, 'kept'],
-  ['another version', { version: '0.99.0', default_permission: 'workspace' }, 'read'],
+  ['another version', { version: '0.100.1', default_permission: 'workspace' }, 'read'],
   ['other rights', { scopes: ['sessions:r'] }, 'anew'],
-  ['a version too old for the page', { version: '0.97.0' }, 'refused'],
+  ['a version too old for the page', { version: '0.99.0' }, 'refused'],
 ])('takes Meka coming back as %s', async (_as, change, then) => {
   let now: Schema['InfoResponse'] = info;
   let follow: (() => void) | undefined;
@@ -220,7 +220,7 @@ it.each([
   await vi.advanceTimersByTimeAsync(3000);
   const state = runtime.getSnapshot();
   if (then === 'refused') {
-    expect(state.error).toMatch(/Meka 0\.97\.0/);
+    expect(state.error).toMatch(/Meka 0\.99\.0/);
     expect(state.api).toBeUndefined();
     return;
   }

@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import {
+  BACKENDS,
   createAccountBody,
   createProfileBody,
   deferredToolsValues,
@@ -11,6 +12,7 @@ import {
   readsAccountKey,
   readsProfileKey,
   renameInOrder,
+  tokenSource,
 } from './providers-model';
 
 it('offers each profile setting only where Meka sends it', () => {
@@ -40,6 +42,15 @@ it('signs a Google AI subscription in through the browser, and takes a key for G
   expect(readsAccountKey('google-ai-subscription', 'max_tool_name_bytes')).toBe(false);
   expect(isSubscription('gemini-interactions')).toBe(false);
   expect(readsAccountKey('gemini-interactions', 'max_tool_name_bytes')).toBe(true);
+});
+
+it('offers a long-lived token where Meka takes one, on a Claude subscription alone', () => {
+  expect(tokenSource('claude-subscription')).toBe('claude setup-token');
+  for (const { id } of BACKENDS)
+    if (id !== 'claude-subscription') expect(tokenSource(id)).toBeUndefined();
+  expect(tokenSource(undefined)).toBeUndefined();
+  // It is offered in the dialog a subscription signs in through.
+  for (const { id } of BACKENDS) if (tokenSource(id)) expect(isSubscription(id)).toBe(true);
 });
 
 it('leaves out a way of loading tools the backend does not take', () => {

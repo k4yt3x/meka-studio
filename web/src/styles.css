@@ -1426,6 +1426,28 @@ pre.bounded {
 .form-stack > .actions {
   justify-content: flex-end;
 }
+/* What the ways an account signs in have alike, their words and the row their button ends, each
+   stand in one place, as tall as the taller way's: choosing a way moves nothing under the
+   pointer, and both buttons sit at one height. The way not chosen is there unseen, and out of
+   reach. */
+.sign-in-ways {
+  display: grid;
+}
+.sign-in-ways > * {
+  grid-area: 1 / 1;
+}
+.sign-in-ways > [inert] {
+  visibility: hidden;
+}
+.sign-in-ways .actions {
+  height: 100%;
+  justify-content: flex-end;
+}
+/* A field takes the room its button leaves. */
+.sign-in-ways .actions > input {
+  flex: 1;
+  min-width: 0;
+}
 .editor-actions > [type='submit'] {
   margin-left: auto;
 }

@@ -1,7 +1,11 @@
 import type { Schema } from '../api/client';
 import type { ProviderOrder } from '../connections/storage';
 
-/** Meka's backends, each with the model `meka profile add` suggests on it in Meka 0.98.0. */
+/**
+ * Meka's backends, each with the model `meka profile add` suggests on it in Meka 0.98.0, and with
+ * `token` where its issuer mints a long-lived token to sign in with in place of the browser, which
+ * names what prints one: Meka 0.100.0, crates/meka-base/src/config.rs::Backend::takes_token.
+ */
 export const BACKENDS = [
   {
     id: 'anthropic-messages',
@@ -13,6 +17,7 @@ export const BACKENDS = [
     id: 'claude-subscription',
     label: 'Claude subscription',
     subscription: true,
+    token: 'claude setup-token',
     model: 'claude-opus-5-6',
   },
   {
@@ -57,6 +62,14 @@ export function exampleModel(backend: string | null | undefined) {
 /** A subscription signs in through the browser; every other backend takes an API key. */
 export function isSubscription(backend: string | null | undefined) {
   return BACKENDS.some((entry) => entry.id === backend && entry.subscription);
+}
+/**
+ * What prints the long-lived token an account on `backend` also signs in with; none where the
+ * backend takes no such token.
+ */
+export function tokenSource(backend: string | null | undefined) {
+  const entry = BACKENDS.find((entry) => entry.id === backend);
+  return entry && 'token' in entry ? entry.token : undefined;
 }
 
 // Meka 0.98.0: crates/meka-base/src/config.rs::Backend::reads_account_key, reads_profile_key and

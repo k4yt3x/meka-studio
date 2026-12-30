@@ -15,10 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A Markdown file's preview shows its pictures, sound and video in place.
 - A link to a file takes a range of lines as `path:10-20`, as a mention of lines writes it.
 - The docs hold the text that tells Meka's agents what the display draws, for its instructions.
-- With Meka 0.100.0, a refused or filtered reply says why under it, in the provider's words.
+- A refused or filtered reply says why under it, in the provider's own words.
+- A Claude subscription signs in with a long-lived token too, in Providers.
 
 ### Changed
 
+- **Breaking:** Meka Studio requires Meka 0.100.0 or newer.
+- The desktop app comes with Meka 0.100.0.
 - The … menu over an open tab leaves Pin and the close options to the tab's own menu.
 - Schedules folds a long prompt, and a gate's long command, to its first lines, with Show more.
 - The desktop app opens on the session you had open last, not on a new conversation.

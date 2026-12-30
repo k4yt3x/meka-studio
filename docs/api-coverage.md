@@ -1,8 +1,8 @@
 # API support
 
-Meka Studio targets **Meka 0.98.0**, commit `1ecc0d45d581b9731ae266d953cbd7bc3122e3c5`, and refuses servers older than 0.98.0: the minimum and the verified versions are in `web/src/api/meka-versions.json`, which Meka Studio's server checks too. The interface reaches Meka through Meka Studio at `/meka/v1/…`, which adds a token with every scope. The table maps supported HTTP operations to the interface.
+Meka Studio targets **Meka 0.100.0**, commit `b53be073d7ee862f7645ac3bca4c6506876708eb`, and refuses servers older than 0.100.0: the minimum and the verified versions are in `web/src/api/meka-versions.json`, which Meka Studio's server checks too. The interface reaches Meka through Meka Studio at `/meka/v1/…`, which adds a token with every scope. The table maps supported HTTP operations to the interface.
 
-See the [captured schema and generation instructions](api/README.md) for the wire contract and the [Meka HTTP API reference](https://github.com/k4yt3x/meka/blob/0.98.0/docs/book/src/usage/http-api.md) for server behavior.
+See the [captured schema and generation instructions](api/README.md) for the wire contract and the [Meka HTTP API reference](https://github.com/k4yt3x/meka/blob/0.100.0/docs/book/src/usage/http-api.md) for server behavior.
 
 | Method | Endpoint                                   | Interface support                                                                        |
 | ------ | ------------------------------------------ | ---------------------------------------------------------------------------------------- |
@@ -15,7 +15,7 @@ See the [captured schema and generation instructions](api/README.md) for the wir
 | POST   | `/v1/accounts`                             | Add an account with the settings its backend reads, and its API key                      |
 | PATCH  | `/v1/accounts/{name}`                      | Rename an account                                                                        |
 | DELETE | `/v1/accounts/{name}`                      | Remove an account, or a credential no account uses                                       |
-| POST   | `/v1/accounts/{name}/login`                | Replace an API key, or begin a subscription's browser sign-in                            |
+| POST   | `/v1/accounts/{name}/login`                | Replace an API key or a Claude token, or begin a subscription's browser sign-in          |
 | GET    | `/v1/accounts/{name}/login/{login_id}`     | Follow a sign-in: finished by Meka's own listener, or ended by a refused code            |
 | POST   | `/v1/accounts/{name}/login/{login_id}`     | Finish a sign-in with the code or the address the browser landed on                      |
 | GET    | `/v1/profiles`                             | Profiles, image support, fallbacks, and session profile selection                        |

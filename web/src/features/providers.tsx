@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useId, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { GripVertical, KeyRound, LogIn, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { useAction } from '../components/actions';
@@ -32,6 +32,7 @@ import {
   readsAccountKey,
   readsProfileKey,
   renameInOrder,
+  tokenSource,
   type AccountDraft,
   type ProfileDraft,
   type ProviderGroup,
@@ -1021,7 +1022,12 @@ function AccountSignIn({
 }) {
   const { api } = useConnection();
   const action = useAction();
+  const saving = useAction();
   const [key, setKey] = useState('');
+  const [token, setToken] = useState('');
+  // How a backend that takes a long-lived token signs in this time.
+  const [way, setWay] = useState<'browser' | 'token'>('browser');
+  const ways = useId();
   const [started, setStarted] = useState<Schema['LoginStarted']>();
   const path = `/v1/accounts/${segment(account.name)}/login`;
   if (!isSubscription(account.backend)) {
@@ -1072,18 +1078,90 @@ function AccountSignIn({
         onRestart={begin}
       />
     );
+  const source = tokenSource(account.backend);
+  const saveToken = async (event: FormEvent) => {
+    event.preventDefault();
+    await saving.run(async () => {
+      if (!api) return;
+      await api.mutate('POST', path, { token } satisfies Schema['LoginRequest']);
+      await onDone();
+    });
+  };
+  const busy = action.busy || saving.busy;
+  const replaces = account.authenticated === 'yes';
+  const start = (
+    <div className="actions">
+      <Button disabled={busy} onClick={begin}>
+        <LogIn size={16} />
+        {action.busy ? 'Starting…' : 'Start sign-in'}
+      </Button>
+    </div>
+  );
+  if (!source)
+    return (
+      <div className="form-stack">
+        <p className="muted small">
+          {backendLabel(account.backend)} signs in through the browser.
+          {replaces && ' Signing in again replaces the stored sign-in.'}
+        </p>
+        <ErrorNotice error={action.error} />
+        {start}
+      </div>
+    );
+  const byToken = way === 'token';
   return (
     <div className="form-stack">
-      <p className="muted small">
-        {backendLabel(account.backend)} signs in through the browser.
-        {account.authenticated === 'yes' && ' Signing in again replaces the stored sign-in.'}
-      </p>
-      <ErrorNotice error={action.error} />
-      <div className="actions">
-        <Button disabled={action.busy} onClick={begin}>
-          <LogIn size={16} />
-          {action.busy ? 'Starting…' : 'Start sign-in'}
-        </Button>
+      {replaces && <p className="muted small">Signing in again replaces the stored sign-in.</p>}
+      <div className="field">
+        <span id={ways}>Sign in with</span>
+        <div className="segmented" role="radiogroup" aria-labelledby={ways}>
+          {(
+            [
+              ['browser', 'Browser'],
+              ['token', 'Long-lived token'],
+            ] as const
+          ).map(([value, label]) => (
+            <label key={value}>
+              <input
+                type="radio"
+                name={ways}
+                value={value}
+                checked={way === value}
+                disabled={busy}
+                onChange={() => setWay(value)}
+              />
+              <span>{label}</span>
+            </label>
+          ))}
+        </div>
+      </div>
+      <div className="sign-in-ways">
+        <p className="muted small" inert={byToken}>
+          Sign in on the provider’s own page.
+        </p>
+        <p className="muted small" id={`${ways}-token`} inert={!byToken}>
+          Paste the token that {source} prints.
+        </p>
+      </div>
+      <ErrorNotice error={byToken ? saving.error : action.error} />
+      <div className="sign-in-ways">
+        <div inert={byToken}>{start}</div>
+        <form className="actions" inert={!byToken} onSubmit={(event) => void saveToken(event)}>
+          <input
+            required
+            type="password"
+            autoComplete="off"
+            aria-label="Long-lived token"
+            aria-describedby={`${ways}-token`}
+            disabled={busy}
+            value={token}
+            // Meka reads a blank token as none, and would begin a browser login in its place.
+            onChange={(event) => setToken(event.target.value.trim())}
+          />
+          <Button type="submit" disabled={busy}>
+            {saving.busy ? 'Saving…' : 'Save token'}
+          </Button>
+        </form>
       </div>
     </div>
   );

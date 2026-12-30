@@ -2,7 +2,7 @@
 
 `meka-0.100.0.json` was captured from Meka `0.100.0`, commit `b53be073d7ee862f7645ac3bca4c6506876708eb`, through `/v1/openapi.json` with `[serve].docs = true`. The generated REST types are committed in `web/src/api/schema.d.ts`; runtime connections do not require schema access.
 
-Meka Studio requires Meka 0.98.0 or newer and refuses older servers when it connects. Compared with 0.68.0, the 0.70.0 and 0.71.0 APIs change these shapes the client used:
+Meka Studio requires Meka 0.100.0 or newer and refuses older servers when it connects. Compared with 0.68.0, the 0.70.0 and 0.71.0 APIs change these shapes the client used:
 
 - `/v1/info` no longer reports `vision`; each `/v1/profiles` entry does.
 - `/v1/sessions/{id}/context` no longer reports `used_percent`. The client divides `used` by `window`, rounding down as Meka did.
@@ -195,11 +195,11 @@ Meka Studio requires Meka 0.98.0 or newer and refuses older servers when it conn
 
 0.99.0 changes no shape either: its schema differs from 0.98.0's only in its version, so the baseline stays 0.98.0. A session's feed gains `thinking.progress`, sent to every reader as a thought begins and again with each count of the tokens spent on it; the client reads only the events it knows, and shows a thought by its `thinking.delta` and `thinking.redacted` as before. On `openai-chat-completions`, `tool_call.composing` comes as a call is written, and a call that does not state `type: "function"` is kept as an `unrecognized` block and not run. A command's output held back for its interval is sent as the interval ends, whether or not the command prints again. The desktop app comes with 0.99.0.
 
-0.100.0 changes these, and the baseline is its schema; none raises the minimum:
+0.100.0 changes these, and the client therefore requires it; the baseline is its schema, which the released binary's equals:
 
-- A reply's `stop` carries `explanation`, what its provider said of the stop for a person to read: why Claude's safeguards declined a request, or what a `google-ai-subscription` candidate's `finishMessage` or a blocked prompt's message says. Meka hands it whatever the stop. The client says it after a reply left unfinished, one whose `reason` is neither `end_turn` nor `tool_use`, as Meka's screen does; an older Meka sends none, and the line then names the stop alone. Replies saved before the upgrade take theirs as the store moves forward.
+- A reply's `stop` carries `explanation`, what its provider said of the stop for a person to read: why Claude's safeguards declined a request, or what a `google-ai-subscription` candidate's `finishMessage` or a blocked prompt's message says. Meka hands it whatever the stop. The client says it after a reply left unfinished, one whose `reason` is neither `end_turn` nor `tool_use`, as Meka's screen does. Replies saved before the upgrade take theirs as the store moves forward.
 - `turn.finished` and the blocking turn answer carry `stop_explanation`, the last reply's, in place of `refusal_text`, the model's own words, which the reply holds. The client read `refusal_text` into a warning under the conversation, and reads neither now: the line after a reply comes from its saved record.
-- `POST /v1/accounts` and an account's login take `token`, the long-lived token a `claude-subscription` account signs in with in place of a browser login. The client does not send it.
+- `POST /v1/accounts` and an account's login take `token`, the long-lived token a `claude-subscription` account signs in with in place of a browser login. The Providers page sends it to the login route alone, from the dialog an account signs in through, which offers the browser or the token: an account is added signed out, as before, and that dialog follows. Meka reads a blank `token` as none and begins a browser login, so the client sends none that is blank.
 - A `google-ai-subscription` reply's `finishMessage` is in its `stop.details`, where it was among the message's `provider_fields`. The client reads neither.
 - The export archive is format 34, and 0.100.0 brings an older archive forward on import.
 
