@@ -65,7 +65,7 @@ import { EditPreview } from '../components/edit-preview';
 import { FoldLine } from '../components/fold-line';
 import { describeRun, isEdit, segments, toolPart, type Part, type Step } from '../session/steps';
 import { Steps } from './folded-steps';
-import { Markdown, MarkdownPreview } from '../components/markdown';
+import { Markdown, MarkdownLine, MarkdownPreview } from '../components/markdown';
 import { Attachment, InlineAttachment, ImageViewerProvider } from '../components/image-attachment';
 import { scrollRegion } from '../components/scrolling';
 import { Dialog } from '../components/ui/dialog';
@@ -1374,7 +1374,9 @@ function LiveBlocks({
     ) : block.kind === 'report' ? (
       <BackgroundReport key={index} tasks={block.tasks} text={block.text} />
     ) : block.kind === 'notice' ? (
-      <TurnNotice key={index} notice={block} />
+      <TurnNotice key={index} level={block.level}>
+        {block.text}
+      </TurnNotice>
     ) : (
       <SessionMarkdown key={index} text={block.text} />
     );
@@ -1898,6 +1900,19 @@ function ContentBlock({
       return <p className="muted small">{block.note}</p>;
     case 'reply_note':
       return <p className="muted small">{block.text}</p>;
+    case 'reply_stop':
+      return (
+        <TurnNotice level="warning">
+          {block.label}
+          {block.explanation ? (
+            <>
+              : <MarkdownLine text={block.explanation} />
+            </>
+          ) : (
+            '.'
+          )}
+        </TurnNotice>
+      );
     case 'nudge':
       return <Nudge kind={block.kind} text={block.text} />;
     case 'inbox':

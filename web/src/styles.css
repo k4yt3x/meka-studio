@@ -4221,7 +4221,7 @@ progress:where(:not([data-surface^='monaco'] *))::-moz-progress-bar {
 }
 .message > header time:where(:not([data-surface^='monaco'] *)) {
   color: var(--muted);
-  font-size: 0.61rem;
+  font-size: calc(var(--conversation-font-size, 0.88rem) * 0.7);
   font-weight: 400;
   flex-shrink: 0;
 }
@@ -4241,6 +4241,7 @@ progress:where(:not([data-surface^='monaco'] *))::-moz-progress-bar {
 }
 .message-delivery {
   color: var(--muted);
+  font-size: calc(var(--conversation-font-size, 0.88rem) * 0.8);
   font-weight: 400;
 }
 .message-withdraw {
@@ -4704,7 +4705,7 @@ summary.compaction-rule:hover::after {
   gap: 8px;
   margin-top: 20px;
   color: var(--muted);
-  font-size: 0.8rem;
+  font-size: calc(var(--conversation-font-size, 0.88rem) * 0.9);
 }
 .agent-waiting-status svg {
   flex-shrink: 0;
@@ -4807,7 +4808,8 @@ summary.compaction-rule:hover::after {
   margin: 12px 0;
   line-height: 1.8;
 }
-.markdown a {
+.markdown a,
+.turn-notice a {
   text-decoration: underline;
   text-underline-offset: 0.15em;
 }
@@ -5418,20 +5420,27 @@ button.attachment-thumbnail:enabled {
     height: 24px;
   }
 }
-/* A running turn's notice, on one line where it arrived. */
+/* A notice inside a turn, on a line where it belongs: a note among the words, which `.small`
+   sizes, with its level's icon and color. */
 .turn-notice {
   display: flex;
   align-items: flex-start;
   gap: 6px;
   margin: 8px 0;
   color: var(--muted);
-  font-size: 0.8em;
   line-height: 1.5;
 }
-/* One line tall, so the icon centers on the first line at any conversation font size. */
+/* One line tall, so the icon centers on the first line, and as wide beside the words at any
+   conversation font size as its 13px are at the default one. */
 .turn-notice > svg {
   flex-shrink: 0;
+  width: 1.07em;
   height: 1lh;
+}
+/* An address in what a provider says may be longer than a phone's screen is wide. */
+.turn-notice > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .turn-notice[data-level='warning'] {
   color: var(--warning);
@@ -6173,7 +6182,7 @@ body:has(.settings-dialog[data-state='open']) .approval-tray {
   background: var(--surface);
 }
 .diagram-source > summary {
-  font-size: 0.73rem;
+  font-size: 0.83em;
 }
 .diagram-source > .code-block > pre > code {
   max-height: 360px;
@@ -6457,6 +6466,18 @@ body:has(.panel-resize-handle[data-resizing='true']) {
 :is(.conversation-history, .code-preview) .markdown .alert-heading,
 :is(.conversation-history, .code-preview) .markdown .katex-error {
   font-size: 1em;
+}
+/* A note among the words, as that the model returned nothing or what a picture waits on, is
+   small beside them at any size: by the conversation's size, not its own surroundings', which
+   may be scaled already. */
+.conversation-history :is(small, .small) {
+  font-size: calc(var(--conversation-font-size, 0.88rem) * 0.87);
+}
+.code-preview :is(small, .small) {
+  font-size: 0.87em;
+}
+.conversation-history .tool-card > summary .badge {
+  font-size: 0.9em;
 }
 
 /* The account, Files and the terminal: what Meka Studio adds around Meka. */

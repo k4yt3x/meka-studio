@@ -18,7 +18,8 @@ export interface EventPayloads {
     position?: number;
     stop_reason?: string;
     usage?: Schema['UsageView'];
-    refusal_text?: string;
+    // What the provider said of the last reply's stop; that reply's record carries it too.
+    stop_explanation?: string;
     profile?: string;
   };
   'turn.failed': Correlation & {

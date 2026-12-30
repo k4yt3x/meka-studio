@@ -988,24 +988,52 @@ it('shows what Meka wrote apart, a refusal as the model’s words, and nothing i
     { type: 'refusal', text: 'I can’t help with that.' },
     { type: 'unrecognized', parts: [{ kind: 'later' }] },
   );
-  expect(drawn(refused)).toEqual([{ type: 'refusal', text: 'I can’t help with that.' }]);
+  expect(drawn(refused)).toEqual([
+    { type: 'refusal', text: 'I can’t help with that.' },
+    { type: 'reply_stop', label: 'The model refused' },
+  ]);
   expect(messageText([refused])).toBe('I can’t help with that.');
   expect(drawn(message('user', { type: 'summary', text: 'Earlier.' }))).toEqual([]);
 });
 
-it('says a reply answered nothing, or why one that made calls stopped, unless it was cut', () => {
+it('says how a reply left unfinished stopped, or that one answered nothing, unless it was cut', () => {
   const noAnswer = { type: 'reply_note', text: 'The model returned no answer.' };
   expect(drawn(reply({ stop: { reason: 'end_turn' } }))).toEqual([noAnswer]);
   // Reasoning is no answer.
   expect(drawn(reply(undefined, thinking('Hmm.')))).toEqual([thinking('Hmm.'), noAnswer]);
-  expect(drawn(reply({ stop: { reason: 'max_tokens' } }, call('a')))).toEqual([
-    call('a'),
-    { type: 'reply_note', text: 'Stopped: Output limit reached' },
+  // Whatever the reply holds: calls, which still run, words, or nothing, where how it stopped
+  // says why.
+  const limit = { type: 'reply_stop', label: 'Output limit reached' };
+  expect(drawn(reply({ stop: { reason: 'max_tokens' } }, call('a')))).toEqual([call('a'), limit]);
+  expect(drawn(reply({ stop: { reason: 'max_tokens' } }, ...texts('Half an'))).at(-1)).toEqual(
+    limit,
+  );
+  expect(drawn(reply({ stop: { reason: 'content_filter' } }))).toEqual([
+    { type: 'reply_stop', label: 'Content filter' },
   ]);
-  expect(drawn(reply({ stop: { reason: 'tool_use' } }, call('a')))).toEqual([call('a')]);
+  // With what the provider said of the stop, in its words.
+  const flagged = { reason: 'refusal', word: 'refusal', explanation: 'Safeguards flagged this.' };
+  const refused = {
+    type: 'reply_stop',
+    label: 'The model refused',
+    explanation: flagged.explanation,
+  };
+  expect(drawn(reply({ stop: flagged }))).toEqual([refused]);
+  expect(drawn(reply({ stop: flagged }, ...texts('I can’t.')))).toEqual([
+    ...texts('I can’t.'),
+    refused,
+  ]);
+  // Meka hands an explanation whatever the stop; of an answer or a round of calls none is said.
+  const fine = { explanation: 'Finished normally.' };
+  expect(drawn(reply({ stop: { reason: 'end_turn', ...fine } }, ...texts('Done.')))).toEqual(
+    texts('Done.'),
+  );
+  expect(drawn(reply({ stop: { reason: 'tool_use', ...fine } }, call('a')))).toEqual([call('a')]);
+  expect(drawn(reply({ stop: { reason: 'end_turn', ...fine } }))).toEqual([noAnswer]);
   // Cut short, it did not end: its calls never ran, and its turn's end says what cut it.
   const cut = reply({ cut: 'stopped' }, thinking('Hmm.'), call('a'));
   expect(drawn(cut)).toEqual([thinking('Hmm.')]);
+  expect(drawn(reply({ cut: 'failed', stop: flagged }, ...texts('Half')))).toEqual(texts('Half'));
   expect(shows(groupToolResults([reply({ cut: 'failed' })]).messages, false)).toBe(false);
   // Someone's empty message still shows who sent it.
   expect(shows(groupToolResults([message('user')]).messages, false)).toBe(true);

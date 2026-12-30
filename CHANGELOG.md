@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A Markdown file's preview shows its pictures, sound and video in place.
 - A link to a file takes a range of lines as `path:10-20`, as a mention of lines writes it.
 - The docs hold the text that tells Meka's agents what the display draws, for its instructions.
+- With Meka 0.100.0, a refused or filtered reply says why under it, in the provider's words.
 
 ### Changed
 
@@ -25,10 +26,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A diagram in a message is as tall as two thirds of the window at most, where it was 520 pixels.
 - A picture or diagram opened in full floats over the dimmed window, its controls around it.
 - A press beside a picture or diagram opened in full closes it; a diagram is enlarged to fit.
+- A reply that was refused, filtered or cut at a limit says so under it.
+- A model's refusal is no longer repeated in a warning under the conversation.
 
 ### Fixed
 
 - A relative link in a skill, a memory or the instructions no longer opens a Meka Studio address.
+- Notes, times and a tool's state in the conversation follow its font size, as its words do.
 
 ## [0.54.0] - 2026-12-28
 

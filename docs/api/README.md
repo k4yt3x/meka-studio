@@ -1,6 +1,6 @@
 # API schema maintenance
 
-`meka-0.98.0.json` was captured from Meka `0.98.0`, commit `1ecc0d45d581b9731ae266d953cbd7bc3122e3c5`, through `/v1/openapi.json` with `[serve].docs = true`. The generated REST types are committed in `web/src/api/schema.d.ts`; runtime connections do not require schema access.
+`meka-0.100.0.json` was captured from Meka `0.100.0`, commit `b53be073d7ee862f7645ac3bca4c6506876708eb`, through `/v1/openapi.json` with `[serve].docs = true`. The generated REST types are committed in `web/src/api/schema.d.ts`; runtime connections do not require schema access.
 
 Meka Studio requires Meka 0.98.0 or newer and refuses older servers when it connects. Compared with 0.68.0, the 0.70.0 and 0.71.0 APIs change these shapes the client used:
 
@@ -120,7 +120,7 @@ Meka Studio requires Meka 0.98.0 or newer and refuses older servers when it conn
 - `tool_call.completed` carries a result's items in the history's shapes, an image with its `hash`, and the feed's parser takes these and no others. The client reads the image by its hash while the turn runs. Meka serves it once a saved message holds it, and saves a round's results only after all its calls complete, so a `404` for a running turn's image is asked again, five times over about eight seconds.
 - A `refusal` block holds the words an OpenAI model refused in, shown and copied as the agent's words. An `unrecognized` block holds what a provider returned that Meka reads nothing from, which the client draws as nothing. Blocks and messages carry `provider_fields`, which the client does not read.
 - A reply's adjacent text blocks are one run of words, as Meka's `shown_content` reads them, since a provider splits an answer into blocks for a citation or an output item. The client joins them to show and copy a reply.
-- A reply carries `reply`: its `stop` (`reason`, the provider's `word`, and `details`), `cut` (`stopped`, `interrupted` or `failed`), `model`, `profile`, `usage`, and `provider_fields`. A reply with no words and no call is empty, where Meka wrote a sentence into it, so the client says the model returned no answer after it unless it was cut, as Meka's screen does. A reply that made calls and stopped for a reason of its own says why after them. A cut reply's calls never ran, and the client draws them as nothing.
+- A reply carries `reply`: its `stop` (`reason`, the provider's `word`, and `details`), `cut` (`stopped`, `interrupted` or `failed`), `model`, `profile`, `usage`, and `provider_fields`. A reply with no words and no call is empty, where Meka wrote a sentence into it, so the client says the model returned no answer after it unless it was cut, as Meka's screen does. A reply that stopped for a reason of its own, neither as an answer nor to have its calls run, says how after it. A cut reply's calls never ran, and the client draws them as nothing.
 - `stop_reason` gains `tool_use`, `context_window`, `content_filter` and `unknown`. A turn's details name the last three, as they name `max_tokens` and `refusal`.
 - A call whose arguments did not parse has `input` `{}` and `unparsed` beside it, where its input held `_meka_invalid_arguments`. Its result says why it was refused.
 - A `compaction_failed` history item stands where a compaction ended without replacing the context, with its `error`, absent when it was stopped, and the memories its checkpoint wrote. The client draws a line there, which opens to them.
@@ -195,16 +195,24 @@ Meka Studio requires Meka 0.98.0 or newer and refuses older servers when it conn
 
 0.99.0 changes no shape either: its schema differs from 0.98.0's only in its version, so the baseline stays 0.98.0. A session's feed gains `thinking.progress`, sent to every reader as a thought begins and again with each count of the tokens spent on it; the client reads only the events it knows, and shows a thought by its `thinking.delta` and `thinking.redacted` as before. On `openai-chat-completions`, `tool_call.composing` comes as a call is written, and a call that does not state `type: "function"` is kept as an `unrecognized` block and not run. A command's output held back for its interval is sent as the interval ends, whether or not the command prints again. The desktop app comes with 0.99.0.
 
+0.100.0 changes these, and the baseline is its schema; none raises the minimum:
+
+- A reply's `stop` carries `explanation`, what its provider said of the stop for a person to read: why Claude's safeguards declined a request, or what a `google-ai-subscription` candidate's `finishMessage` or a blocked prompt's message says. Meka hands it whatever the stop. The client says it after a reply left unfinished, one whose `reason` is neither `end_turn` nor `tool_use`, as Meka's screen does; an older Meka sends none, and the line then names the stop alone. Replies saved before the upgrade take theirs as the store moves forward.
+- `turn.finished` and the blocking turn answer carry `stop_explanation`, the last reply's, in place of `refusal_text`, the model's own words, which the reply holds. The client read `refusal_text` into a warning under the conversation, and reads neither now: the line after a reply comes from its saved record.
+- `POST /v1/accounts` and an account's login take `token`, the long-lived token a `claude-subscription` account signs in with in place of a browser login. The client does not send it.
+- A `google-ai-subscription` reply's `finishMessage` is in its `stop.details`, where it was among the message's `provider_fields`. The client reads neither.
+- The export archive is format 34, and 0.100.0 brings an older archive forward on import.
+
 `tool_call.completed` still carries `change`, the whole text a file, memory, or skill change left before and after, which can run to megabytes. A command's output can come as much at a time. The SSE parser therefore cuts the long strings of any frame past 2,000,000 characters to their first and last 50,000, with how much is left out between them, and the event reads as any other. A frame too large whatever its strings is taken as a `feed.gap`, which the client fills from the history; it keeps its id, so a reconnect cannot replay it.
 
 The feed's 409 covers `session-not-loaded`: a token with only `sessions:r` does not load a session by attaching. The client then shows the saved conversation and retries the feed until the server loads the session. `POST /compact` runs as a turn on the feed, with `source: "compaction"` on `turn.started`; the client shows it as compacting and does not notify when it ends.
 
-Schema capture is a manual maintenance step. Choose a disposable Meka instance with `[serve].docs = true`, confirm its version, and download its schema. For a 0.98.0 instance listening on port 8081:
+Schema capture is a manual maintenance step. Choose a disposable Meka instance with `[serve].docs = true`, confirm its version, and download its schema. For a 0.100.0 instance listening on port 8081:
 
 ```sh
-curl --fail --silent --show-error http://127.0.0.1:8081/v1/openapi.json --output docs/api/meka-0.98.0.json
+curl --fail --silent --show-error http://127.0.0.1:8081/v1/openapi.json --output docs/api/meka-0.100.0.json
 cd web
-npx prettier --write ../docs/api/meka-0.98.0.json
+npx prettier --write ../docs/api/meka-0.100.0.json
 npm run api:generate
 ```
 

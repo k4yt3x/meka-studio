@@ -138,6 +138,48 @@ function address(url: string, key: string, folder: string | undefined) {
   const safe = defaultUrlTransform(url);
   return /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(safe) ? safe : '';
 }
+/**
+ * What draws a link of the Markdown shown in `folder`: a file's opens in the session, and any
+ * other leads elsewhere, or within the text.
+ */
+function anchor(folder: string | undefined): NonNullable<Components['a']> {
+  return ({ children, href, title, id, node }) => {
+    const link = href && folder !== undefined ? fileLink(href, folder) : undefined;
+    if (link)
+      return (
+        <FileAnchor link={link} id={id}>
+          {children}
+        </FileAnchor>
+      );
+    // A link with no address leads nowhere, and shows as its words.
+    if (!href) return <>{children}</>;
+    const fragment = href.startsWith('#');
+    return (
+      <a
+        href={href}
+        title={title}
+        id={id}
+        target={fragment ? undefined : '_blank'}
+        rel={fragment ? undefined : 'noreferrer noopener'}
+        aria-label={node?.properties.dataFootnoteBackref ? 'Back to reference' : undefined}
+        onClick={
+          fragment
+            ? (event) => {
+                event.preventDefault();
+                const target = event.currentTarget
+                  .closest('.markdown')
+                  ?.querySelector<HTMLElement>(`[id="${CSS.escape(href?.slice(1) ?? '')}"]`);
+                target?.scrollIntoView({ block: 'nearest' });
+                target?.focus({ preventScroll: true });
+              }
+            : undefined
+        }
+      >
+        {children}
+      </a>
+    );
+  };
+}
 const alertTitles: Record<string, string> = {
   note: 'Note',
   tip: 'Tip',
@@ -183,42 +225,7 @@ function elements(folder: string | undefined): Components {
         </aside>
       );
     },
-    a: ({ children, href, title, id, node }) => {
-      const link = href && folder !== undefined ? fileLink(href, folder) : undefined;
-      if (link)
-        return (
-          <FileAnchor link={link} id={id}>
-            {children}
-          </FileAnchor>
-        );
-      // A link with no address leads nowhere, and shows as its words.
-      if (!href) return <>{children}</>;
-      const fragment = href.startsWith('#');
-      return (
-        <a
-          href={href}
-          title={title}
-          id={id}
-          target={fragment ? undefined : '_blank'}
-          rel={fragment ? undefined : 'noreferrer noopener'}
-          aria-label={node?.properties.dataFootnoteBackref ? 'Back to reference' : undefined}
-          onClick={
-            fragment
-              ? (event) => {
-                  event.preventDefault();
-                  const target = event.currentTarget
-                    .closest('.markdown')
-                    ?.querySelector<HTMLElement>(`[id="${CSS.escape(href?.slice(1) ?? '')}"]`);
-                  target?.scrollIntoView({ block: 'nearest' });
-                  target?.focus({ preventScroll: true });
-                }
-              : undefined
-          }
-        >
-          {children}
-        </a>
-      );
-    },
+    a: anchor(folder),
     img: ({ src, alt }) => {
       const link = src && folder !== undefined ? fileLink(src, folder) : undefined;
       if (link) {
@@ -244,6 +251,26 @@ function elements(folder: string | undefined): Components {
       );
     },
   };
+}
+const lineLink = anchor(undefined);
+/**
+ * A sentence of someone else's among the page's own words, as what a provider says of a stop: its
+ * emphasis, code and links, with an address written bare a link too, and whatever else it holds
+ * as its words alone, so it stays within its line. No link in it is a file's.
+ */
+export function MarkdownLine({ text }: { text: string }) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm, remarkCjkFriendly]}
+      allowedElements={['strong', 'em', 'del', 'code', 'a']}
+      unwrapDisallowed
+      skipHtml
+      urlTransform={(url, key) => address(url, key, undefined)}
+      components={{ a: lineLink }}
+    >
+      {text}
+    </ReactMarkdown>
+  );
 }
 export const Markdown = memo(function Markdown({
   text,

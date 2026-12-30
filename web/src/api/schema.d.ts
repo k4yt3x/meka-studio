@@ -17,7 +17,8 @@ export interface paths {
     /**
      * `POST /v1/accounts`: add an account, with its key when its backend takes one.
      * @description A subscription backend's account is added without a credential and logged in through
-     *     `POST /v1/accounts/{name}/login`, as `meka account add` would have run the flow.
+     *     `POST /v1/accounts/{name}/login`, as `meka account add` would have run the flow, or, on
+     *     `claude-subscription`, with the long-lived token it presents in place of a login.
      */
     post: operations['create_account'];
     delete?: never;
@@ -67,8 +68,9 @@ export interface paths {
     /**
      * `POST /v1/accounts/{name}/login`: store a credential for an account, replacing the one it has.
      * @description An API-key backend takes the key in the body, as `meka account login` reads it from stdin, and
-     *     is answered 200 with the account. A subscription backend takes no body: the login runs in the
-     *     browser, and the answer is 202 with the URL to open and a `login_id` that
+     *     is answered 200 with the account; a `claude-subscription` account takes a long-lived token
+     *     the same way. A subscription backend otherwise takes no body: the login runs in the browser,
+     *     and the answer is 202 with the URL to open and a `login_id` that
      *     `POST /v1/accounts/{name}/login/{login_id}` completes with what the browser gave. A
      *     `chatgpt-subscription` login also holds the loopback listener the browser is sent back to,
      *     when the port is free, so a browser on this machine completes it on its own. Beginning a login
@@ -1569,6 +1571,11 @@ export interface components {
       prompt_cache_key?: boolean | null;
       /** @description Whether a streamed request asks for its usage, read by `openai-chat-completions` alone. */
       stream_usage?: boolean | null;
+      /**
+       * @description The long-lived token a `claude-subscription` account presents in place of a browser
+       *     login, stored as the key is. Refused on every other backend.
+       */
+      token?: string | null;
     };
     CreateGate: {
       /**
@@ -1982,9 +1989,14 @@ export interface components {
     LoginRequest: {
       /**
        * @description The key an API-key backend presents, replacing the one stored. Absent on a subscription
-       *     backend, whose login runs in the browser.
+       *     backend.
        */
       api_key?: string | null;
+      /**
+       * @description The long-lived token a `claude-subscription` account presents, replacing the credential
+       *     stored. Absent for a login that runs in the browser.
+       */
+      token?: string | null;
     };
     /** @description What `POST /v1/accounts/{name}/login` answers when the login runs in the browser. */
     LoginStarted: {
@@ -2966,6 +2978,12 @@ export interface components {
       /** @description What the provider said about the stop beside its word, under its own names. */
       details?: Record<string, unknown> | null;
       /**
+       * @description What the provider said about the stop for a person to read, in its own words: why its
+       *     safeguards declined, or why its filter stopped the reply. Omitted when it said nothing of
+       *     the kind.
+       */
+      explanation?: string | null;
+      /**
        * @description Meka's class of the stop: `end_turn`, `tool_use`, `max_tokens`, `context_window`,
        *     `refusal`, `content_filter` or `unknown`.
        */
@@ -3119,11 +3137,11 @@ export interface components {
       messages: components['schemas']['HistoryItem'][];
       notices: components['schemas']['NoticeView'][];
       /**
-       * @description The model's words when `stop_reason` is `refusal` and it wrote any: its refusal, else the
-       *     text it wrote before the stop; omitted otherwise. Mirrors the `refusal_text` field on the
-       *     streaming `turn.finished` event, so blocking and streaming clients share the same shape.
+       * @description What the provider said, for a person to read, about the stop `stop_reason` classes: the
+       *     `stop.explanation` of the turn's last reply, omitted when it said nothing of the kind or
+       *     the reply ended as an answer. The streaming `turn.finished` event carries the same field.
        */
-      refusal_text?: string | null;
+      stop_explanation?: string | null;
     };
     /** @description The tokens a turn spent, as the provider reported them round by round. */
     TurnUsage: {
@@ -3343,7 +3361,7 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
-      /** @description Invalid body: a name in use, an unknown backend, a setting the backend never reads, or a key where none is taken or none where one is; or `config.toml` holds something startup would refuse, which refuses every write until it is repaired */
+      /** @description Invalid body: a name in use, an unknown backend, a setting the backend never reads, a key or a token where none is taken, both at once, or no key where one is taken; or `config.toml` holds something startup would refuse, which refuses every write until it is repaired */
       422: {
         headers: {
           [name: string]: unknown;
@@ -3621,7 +3639,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Logged in with the key; the account, now authenticated */
+      /** @description Logged in with the key or the token; the account, now authenticated */
       200: {
         headers: {
           [name: string]: unknown;
@@ -3675,7 +3693,7 @@ export interface operations {
           'application/json': components['schemas']['ProblemDetail'];
         };
       };
-      /** @description No key for a backend that takes one, or one for a backend that logs in through the browser; or `config.toml` holds something startup would refuse, which refuses every write until it is repaired */
+      /** @description No key for a backend that takes one, a key or a token for a backend that takes none, or both at once; or `config.toml` holds something startup would refuse, which refuses every write until it is repaired */
       422: {
         headers: {
           [name: string]: unknown;

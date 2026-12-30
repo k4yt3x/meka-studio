@@ -37,7 +37,7 @@ it('suppresses routine cancellation and empty notices without hiding other inter
   );
 });
 
-it('presents terminal failures and refusals while leaving tool errors in their own cards', () => {
+it('presents terminal failures while leaving a stop and tool errors where they show', () => {
   expect(
     sessionNotice('turn.failed', { error: { detail: 'Provider unavailable', title: 'Error' } }),
   ).toMatchObject({ level: 'error', text: 'Provider unavailable' });
@@ -58,11 +58,8 @@ it('presents terminal failures and refusals while leaving tool errors in their o
   expect(sessionNotice('inbox.failed', { error: provider })?.text).toBe(
     'Meka gave up on a queued message: the provider rejected or failed this turn: API returned status 408 Request Timeout',
   );
-  expect(sessionNotice('turn.finished', { refusal_text: 'Request declined' })).toMatchObject({
-    level: 'warning',
-    text: 'Request declined',
-  });
-  expect(sessionNotice('turn.finished', {})).toBeUndefined();
+  // What a provider says of a reply's stop stands under that reply, from its saved record.
+  expect(sessionNotice('turn.finished', { stop_explanation: 'Flagged.' })).toBeUndefined();
   expect(
     sessionNotice('tool_call.completed', {
       is_error: true,

@@ -4,7 +4,7 @@
     "title": "Meka HTTP API",
     "description": "Service-to-service API for driving Meka agent turns programmatically. Mirrors the wire format described in the HTTP API docs. A field that has no value is omitted from every response and event, never sent as `null`.",
     "license": { "name": "AGPL-3.0-or-later" },
-    "version": "0.98.0"
+    "version": "0.100.0"
   },
   "paths": {
     "/v1/accounts": {
@@ -43,7 +43,7 @@
       "post": {
         "tags": ["installation"],
         "summary": "`POST /v1/accounts`: add an account, with its key when its backend takes one.",
-        "description": "A subscription backend's account is added without a credential and logged in through\n`POST /v1/accounts/{name}/login`, as `meka account add` would have run the flow.",
+        "description": "A subscription backend's account is added without a credential and logged in through\n`POST /v1/accounts/{name}/login`, as `meka account add` would have run the flow, or, on\n`claude-subscription`, with the long-lived token it presents in place of a login.",
         "operationId": "create_account",
         "requestBody": {
           "content": {
@@ -79,7 +79,7 @@
             }
           },
           "422": {
-            "description": "Invalid body: a name in use, an unknown backend, a setting the backend never reads, or a key where none is taken or none where one is; or `config.toml` holds something startup would refuse, which refuses every write until it is repaired",
+            "description": "Invalid body: a name in use, an unknown backend, a setting the backend never reads, a key or a token where none is taken, both at once, or no key where one is taken; or `config.toml` holds something startup would refuse, which refuses every write until it is repaired",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
@@ -285,7 +285,7 @@
       "post": {
         "tags": ["installation"],
         "summary": "`POST /v1/accounts/{name}/login`: store a credential for an account, replacing the one it has.",
-        "description": "An API-key backend takes the key in the body, as `meka account login` reads it from stdin, and\nis answered 200 with the account. A subscription backend takes no body: the login runs in the\nbrowser, and the answer is 202 with the URL to open and a `login_id` that\n`POST /v1/accounts/{name}/login/{login_id}` completes with what the browser gave. A\n`chatgpt-subscription` login also holds the loopback listener the browser is sent back to,\nwhen the port is free, so a browser on this machine completes it on its own. Beginning a login\non an account that has one pending replaces it.",
+        "description": "An API-key backend takes the key in the body, as `meka account login` reads it from stdin, and\nis answered 200 with the account; a `claude-subscription` account takes a long-lived token\nthe same way. A subscription backend otherwise takes no body: the login runs in the browser,\nand the answer is 202 with the URL to open and a `login_id` that\n`POST /v1/accounts/{name}/login/{login_id}` completes with what the browser gave. A\n`chatgpt-subscription` login also holds the loopback listener the browser is sent back to,\nwhen the port is free, so a browser on this machine completes it on its own. Beginning a login\non an account that has one pending replaces it.",
         "operationId": "login_account",
         "parameters": [
           {
@@ -304,7 +304,7 @@
         },
         "responses": {
           "200": {
-            "description": "Logged in with the key; the account, now authenticated",
+            "description": "Logged in with the key or the token; the account, now authenticated",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/AccountView" } }
             }
@@ -340,7 +340,7 @@
             }
           },
           "422": {
-            "description": "No key for a backend that takes one, or one for a backend that logs in through the browser; or `config.toml` holds something startup would refuse, which refuses every write until it is repaired",
+            "description": "No key for a backend that takes one, a key or a token for a backend that takes none, or both at once; or `config.toml` holds something startup would refuse, which refuses every write until it is repaired",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ProblemDetail" } }
             }
@@ -5099,6 +5099,10 @@
           "stream_usage": {
             "type": ["boolean", "null"],
             "description": "Whether a streamed request asks for its usage, read by `openai-chat-completions` alone."
+          },
+          "token": {
+            "type": ["string", "null"],
+            "description": "The long-lived token a `claude-subscription` account presents in place of a browser\nlogin, stored as the key is. Refused on every other backend."
           }
         },
         "additionalProperties": false
@@ -5637,7 +5641,11 @@
         "properties": {
           "api_key": {
             "type": ["string", "null"],
-            "description": "The key an API-key backend presents, replacing the one stored. Absent on a subscription\nbackend, whose login runs in the browser."
+            "description": "The key an API-key backend presents, replacing the one stored. Absent on a subscription\nbackend."
+          },
+          "token": {
+            "type": ["string", "null"],
+            "description": "The long-lived token a `claude-subscription` account presents, replacing the credential\nstored. Absent for a login that runs in the browser."
           }
         },
         "additionalProperties": false
@@ -6783,6 +6791,10 @@
             "type": ["object", "null"],
             "description": "What the provider said about the stop beside its word, under its own names."
           },
+          "explanation": {
+            "type": ["string", "null"],
+            "description": "What the provider said about the stop for a person to read, in its own words: why its\nsafeguards declined, or why its filter stopped the reply. Omitted when it said nothing of\nthe kind."
+          },
           "reason": {
             "type": "string",
             "description": "Meka's class of the stop: `end_turn`, `tool_use`, `max_tokens`, `context_window`,\n`refusal`, `content_filter` or `unknown`."
@@ -6994,9 +7006,9 @@
                 "type": "array",
                 "items": { "$ref": "#/components/schemas/NoticeView" }
               },
-              "refusal_text": {
+              "stop_explanation": {
                 "type": ["string", "null"],
-                "description": "The model's words when `stop_reason` is `refusal` and it wrote any: its refusal, else the\ntext it wrote before the stop; omitted otherwise. Mirrors the `refusal_text` field on the\nstreaming `turn.finished` event, so blocking and streaming clients share the same shape."
+                "description": "What the provider said, for a person to read, about the stop `stop_reason` classes: the\n`stop.explanation` of the turn's last reply, omitted when it said nothing of the kind or\nthe reply ended as an answer. The streaming `turn.finished` event carries the same field."
               }
             }
           }

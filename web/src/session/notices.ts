@@ -3,7 +3,7 @@ import { string, type EventData } from './events';
 
 export interface SessionNotice {
   id: string;
-  event: 'notice' | 'turn.failed' | 'turn.finished' | 'turn.canceled' | 'inbox.failed';
+  event: 'notice' | 'turn.failed' | 'turn.canceled' | 'inbox.failed';
   level: 'info' | 'warning' | 'error';
   text: string;
   turnId?: string;
@@ -53,10 +53,6 @@ export function sessionNotice(
       text: problemText(data.error) || 'The turn failed.',
       ...correlation,
     };
-  }
-  if (event === 'turn.finished') {
-    const text = string(data, 'refusal_text').trim();
-    if (text) return { event, level: 'warning', text, ...correlation };
   }
   if (event === 'turn.canceled') {
     const reason = string(data, 'reason').trim();

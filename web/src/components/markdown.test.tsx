@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it } from 'vitest';
-import { Markdown } from './markdown';
+import { Markdown, MarkdownLine } from './markdown';
 import { WorkspaceProvider, type Workspace } from './workspace';
 
 const render = (text: string) => renderToStaticMarkup(<Markdown text={text} />);
@@ -162,4 +162,26 @@ it('makes no link of a relative address where there is no session to find a file
   expect(html).toContain('href="https://example.invalid/a.c" target="_blank"');
   expect(html).toContain('href="#notes"');
   expect(html).toContain('href="https://example.invalid/a.png" target="_blank"');
+});
+
+it('draws a line of someone else’s with its emphasis, code and links, and nothing else of it', () => {
+  const line = (text: string) => renderToStaticMarkup(<MarkdownLine text={text} />);
+  // An address written bare is a link, without the full stop after it.
+  expect(line('Apply here: https://example.com/program. Thanks.')).toBe(
+    'Apply here: <a href="https://example.com/program" target="_blank" rel="noreferrer noopener">https://example.com/program</a>. Thanks.',
+  );
+  expect(line('A **bold** `word` and [a link](https://example.com/a).')).toBe(
+    'A <strong>bold</strong> <code>word</code> and <a href="https://example.com/a" target="_blank" rel="noreferrer noopener">a link</a>.',
+  );
+  // Blocks are their words, so the line stays one; HTML and pictures are left out.
+  const blocks = line(
+    '# Heading\n\n- item\n\n> quoted\n\n<img src="x" onerror="alert(1)"> ![shot](https://example.com/a.png)',
+  );
+  expect(blocks.replace(/\s+/g, ' ').trim()).toBe('Heading item quoted');
+  // No address of it is a file's or Meka Studio's own, and none runs anything.
+  const addresses = line(
+    '[a](notes.md) [b](/api/files/zip?path=/) [c](javascript:alert(1)) [d](#x)',
+  );
+  expect(addresses).not.toMatch(/notes\.md|\/api\/|javascript:/);
+  expect(addresses).toContain('a b c ');
 });

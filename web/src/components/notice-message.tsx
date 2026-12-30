@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import { AlertCircle, Info, TriangleAlert, X } from 'lucide-react';
 import type { SessionNotice } from '../session/notices';
 import { Button } from './ui/button';
@@ -6,13 +6,22 @@ import { FoldedText } from './common';
 
 const icons = { error: AlertCircle, warning: TriangleAlert, info: Info };
 
-/** A notice inside the running turn, on one line where it arrived. */
-export function TurnNotice({ notice }: { notice: Pick<SessionNotice, 'level' | 'text'> }) {
-  const Icon = icons[notice.level];
+/**
+ * A notice inside a turn, on a line where it belongs: where it arrived in the running one, or
+ * under the reply it speaks of.
+ */
+export function TurnNotice({
+  level,
+  children,
+}: {
+  level: SessionNotice['level'];
+  children: ReactNode;
+}) {
+  const Icon = icons[level];
   return (
-    <p className="turn-notice" data-level={notice.level}>
+    <p className="turn-notice small" data-level={level}>
       <Icon size={13} aria-hidden="true" />
-      <span>{notice.text}</span>
+      <span>{children}</span>
     </p>
   );
 }

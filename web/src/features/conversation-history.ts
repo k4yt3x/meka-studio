@@ -64,8 +64,17 @@ export interface ReplyNote {
   type: 'reply_note';
   text: string;
 }
+/**
+ * How a reply stopped that ended neither as an answer nor to have its calls run, and what its
+ * provider said of that for a person to read, in the provider's own words.
+ */
+export interface ReplyStop {
+  type: 'reply_stop';
+  label: string;
+  explanation?: string;
+}
 /** A block the conversation draws: a saved one, or the line said of the reply before it. */
-export type ShownBlock = Schema['ContentBlockView'] | ReplyNote;
+export type ShownBlock = Schema['ContentBlockView'] | ReplyNote | ReplyStop;
 
 /** A thinking block's words, its parts a blank line apart, as Meka's `reasoning_text` joins them. */
 export function reasoningText(parts: readonly Schema['ReasoningPartView'][]) {
@@ -133,17 +142,26 @@ function drawn(
 }
 
 /**
- * The line Meka's screen says after a reply: that it answered nothing, with no words and no call,
- * or why one that made calls stopped, when not to have them run. A reply cut short did not end,
- * and its turn's end says what cut it.
+ * The line said after a reply: how one stopped that ended neither as an answer nor to have its
+ * calls run, with what its provider said of that, or that one answered nothing, with no words and
+ * no call. Meka hands a stop's explanation whatever the stop, and its screen says one only of a
+ * reply left unfinished, as here. A reply cut short did not end, and its turn's end says what cut
+ * it.
  */
-function replyNote(message: ConversationMessage): ReplyNote | undefined {
+function replyNote(message: ConversationMessage): ReplyNote | ReplyStop | undefined {
   if (message.role !== 'assistant' || message.reply?.cut) return;
+  const stop = message.reply?.stop;
+  const label = stopLabel(stop?.reason);
+  if (label)
+    return {
+      type: 'reply_stop',
+      label,
+      ...(stop?.explanation ? { explanation: stop.explanation } : {}),
+    };
   const calls = message.content.some((block) => block.type === 'tool_use');
-  if (!calls && !message.content.some(saysWords))
-    return { type: 'reply_note', text: 'The model returned no answer.' };
-  const stopped = calls ? stopLabel(message.reply?.stop?.reason) : undefined;
-  return stopped ? { type: 'reply_note', text: `Stopped: ${stopped}` } : undefined;
+  return !calls && !message.content.some(saysWords)
+    ? { type: 'reply_note', text: 'The model returned no answer.' }
+    : undefined;
 }
 
 /**
