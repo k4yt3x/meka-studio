@@ -4839,6 +4839,20 @@ summary.compaction-rule:hover::after {
 .markdown .file-link {
   cursor: pointer;
 }
+/* A link to another site carries the arrow the page's own such links end in. The arrow is no part
+   of the text, stays on its words' line, and the line under the link runs under the words alone. */
+a.external-link,
+a.external-link:hover {
+  text-decoration: none;
+}
+.external-link > span {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.external-link::after {
+  content: '\2060↗\fe0e';
+  padding-left: 0.15em;
+}
 .markdown h1,
 .markdown h2,
 .markdown h3 {
@@ -5626,6 +5640,31 @@ body:has(.settings-dialog[data-state='open']) .approval-tray {
   display: block;
   overflow-wrap: anywhere;
   margin: 10px 0;
+}
+/* The site an external link leads to, over its whole address, which scrolls past a few lines so
+   the answer stays in sight. */
+.external-link-asked {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.external-link-asked > strong {
+  font-size: 1rem;
+  overflow-wrap: anywhere;
+}
+.external-link-asked > code {
+  max-height: 9lh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.external-link-trust {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 0.83rem;
+  cursor: pointer;
 }
 .question-form {
   display: flex;

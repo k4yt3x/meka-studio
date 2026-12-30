@@ -80,6 +80,7 @@ it('takes shared preferences from Meka Studio, checked, and leaves this deviceâ€
     completionSound: 'yes',
     providerOrder: { accounts: ['work', 'work', 3], profiles: 'opus' },
     hiddenProjects: ['old', 'old', '', 4],
+    trustedSites: ['example.org', 'example.org', '', 4, 'example.net'],
     dataSaver: false,
     layout: { sessionsWidth: 300 },
   });
@@ -109,6 +110,7 @@ it('takes shared preferences from Meka Studio, checked, and leaves this deviceâ€
     completionSound: true,
     providerOrder: { accounts: ['work'], profiles: [] },
     hiddenProjects: ['old'],
+    trustedSites: ['example.org', 'example.net'],
   });
 });
 
@@ -342,6 +344,28 @@ it('hides projects, letting go of those no longer there', () => {
   adapter.showProject('none');
   expect(adapter.getSnapshot().hiddenProjects).toEqual(['docs']);
   expect(adapter.preferences().hiddenProjects).toEqual(['docs']);
+});
+
+it('keeps the sites a link opens to without asking, the latest where there are too many', () => {
+  const local = storage();
+  const adapter = new BrowserStorage(local);
+  adapter.trustSite('example.org');
+  adapter.trustSite('example.net');
+  adapter.trustSite('example.org');
+  expect(adapter.getSnapshot().trustedSites).toEqual(['example.org', 'example.net']);
+  expect(adapter.preferences().trustedSites).toEqual(['example.org', 'example.net']);
+  expect(new BrowserStorage(local).getSnapshot().trustedSites).toEqual([
+    'example.org',
+    'example.net',
+  ]);
+  adapter.distrustSite('example.org');
+  adapter.distrustSite('none.example');
+  expect(adapter.getSnapshot().trustedSites).toEqual(['example.net']);
+  for (let site = 0; site < 200; site++) adapter.trustSite(`site-${site}.example`);
+  const kept = adapter.getSnapshot().trustedSites;
+  expect(kept).toHaveLength(200);
+  expect(kept[0]).toBe('site-0.example');
+  expect(kept.at(-1)).toBe('site-199.example');
 });
 
 it('keeps how Memories and Skills are sorted, only by columns each has', () => {

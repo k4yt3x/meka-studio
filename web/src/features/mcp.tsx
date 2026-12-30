@@ -127,8 +127,7 @@ export function McpPage() {
       {servers.data?.servers.length === 0 && <Empty title="No MCP servers yet" />}
       {servers.data?.orphaned_credentials?.length ? (
         <section className="panel">
-          <h2>Leftover credentials</h2>
-          <p className="muted small">Stored for servers no longer configured.</p>
+          <h2 title="Stored for servers no longer configured.">Leftover credentials</h2>
           {servers.data.orphaned_credentials.map((name) => (
             <div className="setting-row" key={name}>
               <strong>{name}</strong>

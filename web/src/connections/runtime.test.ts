@@ -287,6 +287,7 @@ it('takes the preferences Meka Studio kept, and saves changes for every device o
           completionSound: true,
           providerOrder: { accounts: [], profiles: [] },
           hiddenProjects: [],
+          trustedSites: [],
         },
       },
     ]);

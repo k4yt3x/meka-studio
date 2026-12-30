@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The docs hold the text that tells Meka's agents what the display draws, for its instructions.
 - A refused or filtered reply says why under it, in the provider's own words.
 - A Claude subscription signs in with a long-lived token too, in Providers.
+- A link to another site ends in an arrow, setting it apart from a link to a file.
+- Opening a link to another site asks first, naming its site over the whole address.
+- Don't ask again opens a site's links at once; General, in Settings, lists those sites.
 
 ### Changed
 
@@ -31,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A press beside a picture or diagram opened in full closes it; a diagram is enlarged to fit.
 - A reply that was refused, filtered or cut at a limit says so under it.
 - A model's refusal is no longer repeated in a warning under the conversation.
+- A link's tooltip is the address it leads to, not a title written for it.
+- Only web and mail addresses are links; an address of another kind shows as its words.
+- A link in a PDF, an address in the editor and a terminal's hyperlink ask as any link does.
+- An explanation in Settings shows when the pointer rests on what it explains, not under it.
 
 ### Fixed
 

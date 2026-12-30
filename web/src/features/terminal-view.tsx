@@ -8,6 +8,7 @@ import { Button } from '../components/ui/button';
 import { useMediaQuery } from '../components/media-query';
 import { useDarkTheme } from '../components/theme';
 import { copyText } from '../components/clipboard';
+import { followExternalLink } from '../components/external-links';
 import { FindBar } from '../components/find-bar';
 import { TERMINAL_FONT } from '../connections/storage';
 import { appleKeyboard, matchesShortcut, type Shortcut } from '../components/shortcut-keys';
@@ -154,6 +155,8 @@ export function TerminalView({
       fontSize: initialFont.current,
       scrollback: 5000,
       theme: theme(dark),
+      // A hyperlink a program prints asks first as any external link does.
+      linkHandler: { activate: (_event, address) => void followExternalLink(address) },
     });
     const fit = new FitAddon();
     xterm.loadAddon(fit);

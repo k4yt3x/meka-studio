@@ -120,9 +120,10 @@ it('never reads a picture, sound or video from elsewhere, nor from an address of
     ].join(' '),
   );
   expect(html).not.toMatch(/<img|<audio|<video|class="embed"/);
-  expect(html).toContain('href="https://example.invalid/a.png" target="_blank"');
-  expect(html).toContain('href="https://example.invalid/a.mp4" target="_blank"');
-  expect(html).toContain('href="//example.invalid/a.png" target="_blank"');
+  // One written with no scheme takes the page's, and is the first again.
+  expect(html.match(/ href="https:\/\/example\.invalid\/a\.png" /g)).toHaveLength(2);
+  expect(html).toContain(' href="https://example.invalid/a.mp4" ');
+  expect(html).not.toContain('"//example.invalid');
   expect(html).not.toMatch(/data:|javascript:|href="\/api/);
   expect(html).toContain('inline');
   // What looks like an address of Meka Studio's is a path among the files, as any other is.

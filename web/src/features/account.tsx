@@ -95,11 +95,6 @@ function PasskeysPanel() {
   return (
     <section className="panel">
       <h2>Passkeys</h2>
-      <p className="muted small">
-        {available
-          ? 'Sign in with Face ID, Touch ID, Windows Hello or a security key.'
-          : 'Passkeys need HTTPS and a hostname.'}
-      </p>
       <ErrorNotice error={passkeys.error} />
       {passkeys.isPending && <Loading />}
       <div className="bounded">
@@ -153,7 +148,15 @@ function PasskeysPanel() {
         }
       />
       <div className="panel-footer">
-        <Button disabled={!available || action.busy} onClick={() => setAdding(true)}>
+        <Button
+          disabled={!available || action.busy}
+          title={
+            available
+              ? 'Sign in with Face ID, Touch ID, Windows Hello or a security key.'
+              : 'Passkeys need HTTPS and a hostname.'
+          }
+          onClick={() => setAdding(true)}
+        >
           <Plus size={16} />
           Add a passkey
         </Button>
@@ -329,7 +332,6 @@ function DevicesPanel() {
   return (
     <section className="panel">
       <h2>Devices</h2>
-      <p className="muted small">Signing a device out also stops its push notifications.</p>
       <ErrorNotice error={devices.error ?? action.error} />
       {devices.isPending && <Loading />}
       <div className="bounded">
@@ -366,7 +368,7 @@ function DevicesPanel() {
               ) : (
                 <ConfirmButton
                   title="Sign out device"
-                  description={`Sign out ${device.name}? It will need to sign in again.`}
+                  description={`Sign out ${device.name}? It will need to sign in again${device.push ? ', and its push notifications stop' : ''}.`}
                   onConfirm={async () => {
                     await runtime.gateway.send(
                       'DELETE',
@@ -385,7 +387,7 @@ function DevicesPanel() {
       <div className="panel-footer">
         <ConfirmButton
           title="Sign out other devices"
-          description="Sign out every device but this one. They will need to sign in again."
+          description={`Sign out every device but this one. They will need to sign in again${devices.data?.some((device) => !device.current && device.push) ? ', and their push notifications stop' : ''}.`}
           disabled={(devices.data?.length ?? 0) < 2}
           onConfirm={async () => {
             await runtime.gateway.send('POST', '/api/account/devices/sign-out-others');

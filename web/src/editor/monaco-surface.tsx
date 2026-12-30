@@ -4,6 +4,7 @@ import 'monaco-editor/features/register.all';
 import 'monaco-editor/languages/definitions/register.all';
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
 import { shikiToMonaco, textmateThemeToMonacoTheme } from '@shikijs/monaco';
+import { followExternalLink } from '../components/external-links';
 import { grammars, loadGrammar, loadThemes } from '../components/highlighter';
 import { useTextZoom } from '../components/text-zoom';
 import { basename, language, selectedLines, type LineTarget } from '../files/paths';
@@ -17,6 +18,10 @@ import type { CompareProps, SurfaceProps } from './surface';
  * as no language service does.
  */
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
+// An address in a file, which Ctrl with a click follows, asks first as any external link does.
+monaco.editor.registerLinkOpener({
+  open: (address) => followExternalLink(address.toString(true)),
+});
 
 const THEMES = { light: 'github-light-default', dark: 'github-dark' } as const;
 

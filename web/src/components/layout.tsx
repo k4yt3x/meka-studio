@@ -1,11 +1,8 @@
 import { studioTitle } from './brand';
+import { OwnLink } from './own-link';
 
 export function MekaStudioLink() {
-  return (
-    <a href="https://github.com/k4yt3x/meka-studio" target="_blank" rel="noreferrer noopener">
-      Meka Studio
-    </a>
-  );
+  return <OwnLink href="https://github.com/k4yt3x/meka-studio">Meka Studio</OwnLink>;
 }
 
 /**

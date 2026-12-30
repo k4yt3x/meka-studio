@@ -23,11 +23,12 @@ export function Switch({ checked, onCheckedChange, className = '', ...props }: S
   );
 }
 
-export function SwitchField({ label, id, ...props }: SwitchProps & { label: ReactNode }) {
+/** A switch beside its words. `title` says more of it over either, as a field's tooltip does. */
+export function SwitchField({ label, id, title, ...props }: SwitchProps & { label: ReactNode }) {
   const generatedId = useId();
   const controlId = id ?? generatedId;
   return (
-    <label className="switch-field" htmlFor={controlId}>
+    <label className="switch-field" htmlFor={controlId} title={title}>
       <Switch {...props} id={controlId} />
       <span>{label}</span>
     </label>

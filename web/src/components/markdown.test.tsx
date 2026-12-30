@@ -51,8 +51,8 @@ it.each([
 it('keeps nested emphasis, inline code, and links inside the intended bold span', () => {
   const html = render('**先看*（重点）*，用 `x ** y`，再读[说明](https://example.invalid)。**继续');
   expect(html).toContain('<strong>先看<em>（重点）</em>，用 <code>x ** y</code>，再读<a');
-  expect(html).toContain('href="https://example.invalid"');
-  expect(html).toContain('说明</a>。</strong>继续');
+  expect(html).toContain('href="https://example.invalid/"');
+  expect(html).toContain('说明</span></a>。</strong>继续');
 });
 
 it.each([
@@ -143,9 +143,43 @@ it('opens links to files in the session, found from its folder, and leaves addre
   expect(loader).not.toContain('href');
   expect(html).toContain('title="/w/b.c:3"');
   expect(html).toContain('title="/w/docs"');
-  expect(html).toContain('href="https://example.invalid/a.c" target="_blank"');
+  expect(html).toContain('class="external-link" href="https://example.invalid/a.c"');
   expect(html).toContain('href="#notes"');
   expect(html).not.toContain('javascript:');
+});
+
+it('marks a link to another site, and tells where it leads whatever was written of it', () => {
+  const html = render(
+    [
+      '[github.com/login](https://example.invalid/login "https://github.com/login")',
+      '[lookalike](https://аpple.com/) [mail](mailto:someone@example.invalid)',
+      '<https://example.invalid/bare> ![far](https://example.invalid/a.png "a title")',
+    ].join(' '),
+  );
+  // The title written for a link is not its tooltip: it may name another place.
+  expect(html).not.toMatch(/title="https:\/\/github\.com|title="a title"/);
+  for (const address of [
+    'https://example.invalid/login',
+    'https://xn--pple-43d.com/',
+    'mailto:someone@example.invalid',
+    'https://example.invalid/bare',
+    'https://example.invalid/a.png',
+  ])
+    expect(html).toContain(
+      `<a class="external-link" href="${address}" title="${address}" target="_blank" rel="noreferrer noopener"><span>`,
+    );
+  expect(html.match(/class="external-link"/g)).toHaveLength(5);
+});
+
+it('makes words of a link that leads to no file and to no other site', () => {
+  const html = render(
+    [
+      '[chat](irc://irc.example.invalid/room) [talk](xmpp:someone@example.invalid)',
+      '[old](ftp://example.invalid/a) [call](tel:5550100) [data](data:text/html,hi)',
+      '[script](javascript:alert%281%29) [other](vbscript:x) [near](//example.invalid/a)',
+    ].join(' '),
+  );
+  expect(html).toBe('<div class="markdown"><p>chat talk old call data script other near</p></div>');
 });
 
 it('makes no link of a relative address where there is no session to find a file in', () => {
@@ -159,19 +193,19 @@ it('makes no link of a relative address where there is no session to find a file
   );
   expect(html).toContain('a file its own a picture shot ');
   expect(html).not.toMatch(/Loader\.c#|href="\/api|href="shot|<img/);
-  expect(html).toContain('href="https://example.invalid/a.c" target="_blank"');
+  expect(html).toContain('class="external-link" href="https://example.invalid/a.c"');
   expect(html).toContain('href="#notes"');
-  expect(html).toContain('href="https://example.invalid/a.png" target="_blank"');
+  expect(html).toContain('class="external-link" href="https://example.invalid/a.png"');
 });
 
 it('draws a line of someone else’s with its emphasis, code and links, and nothing else of it', () => {
   const line = (text: string) => renderToStaticMarkup(<MarkdownLine text={text} />);
   // An address written bare is a link, without the full stop after it.
   expect(line('Apply here: https://example.com/program. Thanks.')).toBe(
-    'Apply here: <a href="https://example.com/program" target="_blank" rel="noreferrer noopener">https://example.com/program</a>. Thanks.',
+    'Apply here: <a class="external-link" href="https://example.com/program" title="https://example.com/program" target="_blank" rel="noreferrer noopener"><span>https://example.com/program</span></a>. Thanks.',
   );
   expect(line('A **bold** `word` and [a link](https://example.com/a).')).toBe(
-    'A <strong>bold</strong> <code>word</code> and <a href="https://example.com/a" target="_blank" rel="noreferrer noopener">a link</a>.',
+    'A <strong>bold</strong> <code>word</code> and <a class="external-link" href="https://example.com/a" title="https://example.com/a" target="_blank" rel="noreferrer noopener"><span>a link</span></a>.',
   );
   // Blocks are their words, so the line stays one; HTML and pictures are left out.
   const blocks = line(

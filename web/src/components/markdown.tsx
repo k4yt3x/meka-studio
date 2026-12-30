@@ -7,7 +7,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
-import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
+import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly';
 import remarkGfm from 'remark-gfm';
 import rehypeKatex from 'rehype-katex';
@@ -15,6 +15,7 @@ import { CircleAlert, Info, Lightbulb, OctagonAlert } from 'lucide-react';
 import { basename, fileLink, type FileLink } from '../files/paths';
 import { CopyButton, WrapButton } from './common';
 import { Diagram } from './diagram';
+import { externalLink, pageOrigin } from './external-links';
 import { FileEmbed } from './file-embed';
 import { MarkdownTable } from './markdown-table';
 import { Checkbox } from './ui/checkbox';
@@ -128,19 +129,47 @@ function FileAnchor({
   );
 }
 /**
- * The address a link or a picture keeps. A file's stays as written, to open in the session; any
- * other must lead elsewhere, or within the text. A relative one that is no file's would be an
- * address of Meka Studio's own, which nothing written here means, so it is dropped.
+ * A link to another site, marked as one, which {@link externalLink} tells of. Its tooltip is its
+ * address, whatever title was written for it: a title may name another place than the link leads
+ * to, and the desktop app shows the address nowhere else.
+ */
+function ExternalAnchor({
+  address,
+  id,
+  children,
+}: {
+  address: string;
+  id?: string | undefined;
+  children: ReactNode;
+}) {
+  return (
+    <a
+      className="external-link"
+      href={address}
+      title={address}
+      id={id}
+      target="_blank"
+      rel="noreferrer noopener"
+    >
+      {/* The line under a link is under its words, and not under the mark after them. */}
+      <span>{children}</span>
+    </a>
+  );
+}
+/**
+ * The address a link or a picture keeps. A file's stays as written, to open in the session, and
+ * one within the text as written; any other must lead to another site, and is kept as the
+ * browser reads it. The rest is dropped: a script's, another program's, and an address of Meka
+ * Studio's own, as a relative one that is no file's is, which nothing written here means.
  */
 function address(url: string, key: string, folder: string | undefined) {
   if ((key === 'href' || key === 'src') && folder !== undefined && fileLink(url, folder))
     return url;
-  const safe = defaultUrlTransform(url);
-  return /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(safe) ? safe : '';
+  return url.startsWith('#') ? url : (externalLink(url, pageOrigin())?.address ?? '');
 }
 /**
- * What draws a link of the Markdown shown in `folder`: a file's opens in the session, and any
- * other leads elsewhere, or within the text.
+ * What draws a link of the Markdown shown in `folder`: a file's opens in the session, one within
+ * the text leads there, and any other, of those {@link address} keeps, to another site.
  */
 function anchor(folder: string | undefined): NonNullable<Components['a']> {
   return ({ children, href, title, id, node }) => {
@@ -153,27 +182,26 @@ function anchor(folder: string | undefined): NonNullable<Components['a']> {
       );
     // A link with no address leads nowhere, and shows as its words.
     if (!href) return <>{children}</>;
-    const fragment = href.startsWith('#');
+    if (!href.startsWith('#'))
+      return (
+        <ExternalAnchor address={href} id={id}>
+          {children}
+        </ExternalAnchor>
+      );
     return (
       <a
         href={href}
         title={title}
         id={id}
-        target={fragment ? undefined : '_blank'}
-        rel={fragment ? undefined : 'noreferrer noopener'}
         aria-label={node?.properties.dataFootnoteBackref ? 'Back to reference' : undefined}
-        onClick={
-          fragment
-            ? (event) => {
-                event.preventDefault();
-                const target = event.currentTarget
-                  .closest('.markdown')
-                  ?.querySelector<HTMLElement>(`[id="${CSS.escape(href?.slice(1) ?? '')}"]`);
-                target?.scrollIntoView({ block: 'nearest' });
-                target?.focus({ preventScroll: true });
-              }
-            : undefined
-        }
+        onClick={(event) => {
+          event.preventDefault();
+          const target = event.currentTarget
+            .closest('.markdown')
+            ?.querySelector<HTMLElement>(`[id="${CSS.escape(href.slice(1))}"]`);
+          target?.scrollIntoView({ block: 'nearest' });
+          target?.focus({ preventScroll: true });
+        }}
       >
         {children}
       </a>
@@ -244,10 +272,10 @@ function elements(folder: string | undefined): Components {
       if (!src) return <>{alt}</>;
       // A picture elsewhere is never read from there: it is a link to follow.
       return (
-        <a href={src} target="_blank" rel="noreferrer noopener">
+        <ExternalAnchor address={src}>
           {alt}
           <span className="image-link-note">{alt ? ' ' : 'External image '}(open image)</span>
-        </a>
+        </ExternalAnchor>
       );
     },
   };

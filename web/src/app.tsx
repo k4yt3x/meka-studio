@@ -15,6 +15,7 @@ import { useChosenTitleBar } from './components/title-bar';
 import { useVisualViewport } from './components/visual-viewport';
 import { useShortcut } from './components/use-shortcut';
 import { SettingsControl, type SettingsSection } from './components/settings-control';
+import { ExternalLinks } from './features/external-links';
 import { SettingsDialog } from './features/settings-dialog';
 import { sidebarPage } from './features/sidebar-pages';
 import { SessionNavigationContext } from './features/session-navigation';
@@ -258,6 +259,7 @@ function Workspace() {
                 <Outlet />
               </Suspense>
             </main>
+            <ExternalLinks />
             <SettingsDialog
               section={settingsShown}
               onSection={setSettingsShown}

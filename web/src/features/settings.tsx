@@ -28,6 +28,7 @@ import { Dialog } from '../components/ui/dialog';
 import { SwitchField } from '../components/ui/switch';
 import { Empty, ErrorNotice, Field, Json, Loading, Timestamp } from '../components/common';
 import { Markdown } from '../components/markdown';
+import { OwnLink } from '../components/own-link';
 import { PixelInput } from '../components/pixel-input';
 import { appleKeyboard } from '../components/shortcut-keys';
 import { SettingsLink } from '../components/settings-link';
@@ -48,6 +49,7 @@ import {
   RestartMekaButton,
   UpdateNotice,
 } from './desktop';
+import { TrustedSites } from './external-links';
 import { FileConflict } from './workbench';
 import { joinArgs, splitArgs } from './shell-args';
 
@@ -109,11 +111,12 @@ export function GeneralSettings() {
         <h2>Data saver</h2>
         <SwitchField
           label="Save mobile data on this device"
+          title="Fewer messages, pictures on tap, and batched replies."
           checked={settings.dataSaver}
           onCheckedChange={(checked) => runtime.storage.dataSaver(checked)}
         />
-        <p className="muted small">Fewer messages, pictures on tap, and batched replies.</p>
       </section>
+      <TrustedSites />
       {status.data?.features.terminal && <ShellSettings />}
       {desktopApp && <DesktopAppSettings />}
     </SectionPage>
@@ -588,14 +591,12 @@ export function AboutSettings() {
             </Button>
           )}
           {/* Meka 0.82.0 serves no API browser; its book documents the API instead. */}
-          <a
+          <OwnLink
             className="button button-secondary"
             href="https://docs.meka.bot/usage/http-api.html"
-            target="_blank"
-            rel="noreferrer noopener"
           >
             API reference ↗
-          </a>
+          </OwnLink>
         </div>
       </section>
     </SectionPage>
@@ -762,14 +763,12 @@ function ConfigDialog({
       }}
       headerActions={
         <>
-          <a
+          <OwnLink
             className="button button-ghost button-small"
             href="https://docs.meka.bot/configuration/config-file.html"
-            target="_blank"
-            rel="noreferrer noopener"
           >
             Docs ↗
-          </a>
+          </OwnLink>
           <Button
             size="sm"
             variant={file?.dirty ? 'default' : 'secondary'}

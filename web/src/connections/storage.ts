@@ -132,6 +132,7 @@ export const PORTABLE_PREFERENCES = [
   'completionSound',
   'providerOrder',
   'hiddenProjects',
+  'trustedSites',
 ] as const;
 export type PortablePreferences = Pick<Settings, (typeof PORTABLE_PREFERENCES)[number]>;
 export interface Settings {
@@ -170,6 +171,8 @@ export interface Settings {
   providerOrder: ProviderOrder;
   /** The projects hidden: the session list lists them apart from the others, once asked to. */
   hiddenProjects: readonly string[];
+  /** The sites a link to which opens without asking: see `src/components/external-links.ts`. */
+  trustedSites: readonly string[];
   resourceSorts: ResourceSorts;
   /** This device saves mobile data: see `docs/usage.md`. */
   dataSaver: boolean;
@@ -295,6 +298,7 @@ const defaults = (): Settings => ({
   completionSound: true,
   providerOrder: { accounts: [], profiles: [] },
   hiddenProjects: [],
+  trustedSites: [],
   resourceSorts: {},
   dataSaver: false,
   layout: {
@@ -338,6 +342,11 @@ const HIDDEN_PROJECT_LIMIT = 200;
 function normalizeHiddenProjects(value: unknown): readonly string[] {
   return [...new Set(strings(value).filter(Boolean))].slice(0, HIDDEN_PROJECT_LIMIT);
 }
+/** As many as the shared preferences hold beside the hidden projects; the latest are kept. */
+const TRUSTED_SITE_LIMIT = 200;
+function normalizeTrustedSites(value: unknown): readonly string[] {
+  return [...new Set(strings(value).filter(Boolean))].slice(-TRUSTED_SITE_LIMIT);
+}
 function normalizeSettings(value: unknown): Settings {
   if (!object(value) || value.version !== 1) return defaults();
   return {
@@ -361,6 +370,7 @@ function normalizeSettings(value: unknown): Settings {
     completionSound: value.completionSound !== false,
     providerOrder: normalizeProviderOrder(value.providerOrder),
     hiddenProjects: normalizeHiddenProjects(value.hiddenProjects),
+    trustedSites: normalizeTrustedSites(value.trustedSites),
     resourceSorts: normalizeResourceSorts(value.resourceSorts),
     dataSaver: value.dataSaver === true,
     layout: normalizeLayout(object(value.layout) ? value.layout : {}),
@@ -598,6 +608,24 @@ export class BrowserStorage {
     this.save({
       ...settings,
       hiddenProjects: settings.hiddenProjects.filter((name) => name !== project),
+    });
+  }
+  /** Opens a link to `site` without asking, from now on. */
+  trustSite(site: string) {
+    const settings = this.readSettings();
+    if (settings.trustedSites.includes(site)) return;
+    this.save({
+      ...settings,
+      trustedSites: normalizeTrustedSites([...settings.trustedSites, site]),
+    });
+  }
+  /** Asks before opening a link to `site` again. */
+  distrustSite(site: string) {
+    const settings = this.readSettings();
+    if (!settings.trustedSites.includes(site)) return;
+    this.save({
+      ...settings,
+      trustedSites: settings.trustedSites.filter((each) => each !== site),
     });
   }
   resourceSort(list: ResourceList, sort: ResourceSort | undefined) {

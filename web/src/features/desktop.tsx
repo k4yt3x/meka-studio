@@ -3,6 +3,7 @@ import { FolderOpen, RotateCw } from 'lucide-react';
 import type { Gateway } from '../api/gateway';
 import { gatewayKey, useConnection, useDesktopState, useRuntime } from '../connections/context';
 import { useAction, type Action } from '../components/actions';
+import { OwnLink } from '../components/own-link';
 import { Button } from '../components/ui/button';
 import { SwitchField } from '../components/ui/switch';
 import { TITLE_BAR_CHOSEN } from '../components/title-bar';
@@ -78,12 +79,12 @@ export function DesktopAppSettings() {
         )}
         <SwitchField
           label="Check for updates"
+          title="Asks GitHub once a day for a newer release."
           checked={saving.settings?.check_updates ?? false}
           disabled={saving.busy}
           onCheckedChange={(checked) => saving.save({ check_updates: checked })}
         />
       </div>
-      <p className="muted small">Asks GitHub once a day for a newer release.</p>
       <ErrorNotice error={saving.error} />
     </section>
   );
@@ -180,10 +181,7 @@ export function UpdateNotice() {
   return update ? (
     <span className="muted">
       {' '}
-      ·{' '}
-      <a href={update.url} target="_blank" rel="noreferrer noopener">
-        Meka Studio {update.version} is available ↗
-      </a>
+      · <OwnLink href={update.url}>Meka Studio {update.version} is available ↗</OwnLink>
     </span>
   ) : null;
 }
