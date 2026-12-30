@@ -1,14 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { ChevronRight } from 'lucide-react';
 import { FoldLine } from '../components/fold-line';
+import { useSettled } from './use-settled';
 
 /** Runs opened or folded by hand, by session and run, kept as history loads again around them. */
 const chosen = new Map<string, boolean>();
 /** The most runs remembered so; the longest unused go first. */
 const REMEMBERED = 500;
-/** Runs kept open for a reader scrolled up, which stay so as their turn is saved and shows again. */
-const held = new Set<string>();
 
 function remember(id: string, open: boolean) {
   chosen.delete(id);
@@ -18,9 +17,9 @@ function remember(id: string, open: boolean) {
 
 /**
  * A run of a turn's steps. Finished, and of more than one step, it folds into a line telling what
- * it did, which opens it; until then its steps show as they come. One that finishes while the
- * reader is scrolled up, `hold`, waits to fold until they are back at the latest, so what they read
- * does not move, and so does its saved copy, which takes its place as the turn ends.
+ * it did, which opens it; until then its steps show as they come. One that finishes in the view
+ * of a reader scrolled up waits, see {@link useSettled}, and shows as it did until then: its line
+ * would push down what they read.
  */
 export function Steps({
   id,
@@ -31,7 +30,7 @@ export function Steps({
   failed,
   children,
 }: {
-  /** The run, the same live and saved, to remember it opened, folded, or held. */
+  /** The run, the same live and saved, to remember it opened, folded, or kept open. */
   id: string;
   finished: boolean;
   count: number;
@@ -40,15 +39,10 @@ export function Steps({
   failed: number;
   children: ReactNode;
 }) {
-  const foldable = finished && count > 1;
   const [choice, setChoice] = useState(() => chosen.get(id));
-  // Folded on its own once finished: at once, or once the reader is back at the latest.
-  const [settled, setSettled] = useState(() => foldable && !(hold && held.has(id)));
-  if (foldable && !settled && !hold) setSettled(true);
-  useEffect(() => {
-    if (foldable && !settled) held.add(id);
-    else held.delete(id);
-  }, [id, foldable, settled]);
+  const [element, settled] = useSettled<HTMLDivElement>(id, finished && count > 1, hold);
+  // Its line comes with its folding, or with a choice made of it before.
+  const foldable = finished && count > 1 && (settled || choice !== undefined);
   const open = !foldable || (choice ?? !settled);
   const toggle = useRef<HTMLButtonElement>(null);
   const choose = (next: boolean) => {
@@ -56,7 +50,7 @@ export function Steps({
     setChoice(next);
   };
   return (
-    <div className="steps">
+    <div className="steps" ref={element}>
       {foldable && (
         <button
           key="toggle"

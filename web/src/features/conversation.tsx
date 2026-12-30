@@ -65,6 +65,7 @@ import { EditPreview } from '../components/edit-preview';
 import { FoldLine } from '../components/fold-line';
 import { describeRun, isEdit, segments, toolPart, type Part, type Step } from '../session/steps';
 import { Steps } from './folded-steps';
+import { thinkingId, useSettled } from './use-settled';
 import { Markdown, MarkdownLine, MarkdownPreview } from '../components/markdown';
 import { Attachment, InlineAttachment, ImageViewerProvider } from '../components/image-attachment';
 import { scrollRegion } from '../components/scrolling';
@@ -1363,6 +1364,7 @@ function LiveBlocks({
     ) : block.kind === 'thinking' ? (
       <Thinking
         key={index}
+        sessionId={state.id}
         text={block.text}
         streaming={expandThinking && !ended && index === state.blocks.length - 1}
         hold={hold}
@@ -1424,32 +1426,36 @@ function savedStep(block: ShownBlock, result: ToolResultBlock | undefined): Step
 
 /**
  * The agent's thinking, folded to a line. While it is `streaming` it shows open, and folds once it
- * is done: at once, or once a reader scrolled up, `hold`, is back at the latest.
+ * is done as a run of steps does, a reader scrolled up, `hold`, keeping it open in their view: see
+ * {@link useSettled}. Opened or folded by hand, it stays so.
  */
 function Thinking({
+  sessionId,
   text,
   streaming = false,
   hold = false,
 }: {
+  sessionId: string;
   text: string;
   streaming?: boolean;
   hold?: boolean;
 }) {
-  const [open, setOpen] = useState(streaming);
-  // Opened as it streamed, to fold when it is done; folded or opened by hand, it stays so.
-  const [following, setFollowing] = useState(streaming);
-  if (streaming && !following) {
-    setFollowing(true);
-    setOpen(true);
-  } else if (!streaming && following && !hold) {
-    setFollowing(false);
-    setOpen(false);
-  }
+  const [choice, setChoice] = useState<boolean>();
+  const [element, settled] = useSettled<HTMLDetailsElement>(
+    thinkingId(sessionId, text),
+    !streaming,
+    hold,
+  );
+  const open = choice ?? !settled;
   return (
     <details
+      ref={element}
       className="thinking"
       open={open}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
+      // It says so of folding on its own too, which is no one's choice.
+      onToggle={(event) => {
+        if (event.currentTarget.open !== open) setChoice(event.currentTarget.open);
+      }}
     >
       <summary>
         Thinking...
@@ -1608,6 +1614,7 @@ function Message({
       position={positionOf.get(messageIndex)}
       result={block.type === 'tool_use' ? toolResults.get(block) : undefined}
       asWritten={fromPerson && message.role === 'user'}
+      hold={hold}
     />
   );
   // Only the agent's turns have steps to fold.
@@ -1865,6 +1872,7 @@ function ContentBlock({
   position,
   result,
   asWritten = false,
+  hold = false,
 }: {
   block: ShownBlock;
   sessionId: string;
@@ -1875,6 +1883,8 @@ function ContentBlock({
   result?: ToolResultBlock | undefined;
   /** Whether its words are a person's, shown as written rather than as Markdown. */
   asWritten?: boolean;
+  /** Whether the reader is away from the latest: see {@link useSettled}. */
+  hold?: boolean;
 }) {
   const words = (text: string) =>
     asWritten ? (
@@ -1895,7 +1905,7 @@ function ContentBlock({
         </details>
       );
     case 'thinking':
-      return <Thinking text={reasoningText(block.parts)} />;
+      return <Thinking sessionId={sessionId} text={reasoningText(block.parts)} hold={hold} />;
     case 'harness_note':
       return <p className="muted small">{block.note}</p>;
     case 'reply_note':

@@ -38,11 +38,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Only web and mail addresses are links; an address of another kind shows as its words.
 - A link in a PDF, an address in the editor and a terminal's hyperlink ask as any link does.
 - An explanation in Settings shows when the pointer rests on what it explains, not under it.
+- Scrolled up in a running turn, finished steps and thinking fold unless they are in your view.
+- Steps and thinking kept open in your view fold once you scroll past them, or at the latest.
 
 ### Fixed
 
 - A relative link in a skill, a memory or the instructions no longer opens a Meka Studio address.
 - Notes, times and a tool's state in the conversation follow its font size, as its words do.
+- Thinking you were reading scrolled up no longer folds under you as its turn ends.
+
+### Security
+
+- GHSA-2xrw-5p2q-h55j: js-yaml, which reads a diagram's frontmatter, moves to 4.3.3.
 
 ## [0.54.0] - 2026-12-28
 
