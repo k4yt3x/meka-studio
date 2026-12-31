@@ -12,7 +12,7 @@ import { Field, ErrorNotice } from '../components/common';
 import { Button } from '../components/ui/button';
 import type { ComposerOptions } from '../session/controller';
 import { ProjectField } from './project-select';
-import { providerGroups } from './providers-model';
+import { profileLabel, providerGroups } from './providers-model';
 import { sessionPatch } from './session-patch';
 import { WorkingDirectoryField } from './working-directory-picker';
 
@@ -289,14 +289,14 @@ export function ProfileField({
             <optgroup key={group.name} label={group.name}>
               {group.profiles.map((profile) => (
                 <option key={profile.name} value={profile.name}>
-                  {profile.name}
+                  {profileLabel(profile)}
                 </option>
               ))}
             </optgroup>
           ) : (
             group.profiles.map((profile) => (
               <option key={profile.name} value={profile.name}>
-                {profile.name}
+                {profileLabel(profile)}
               </option>
             ))
           ),

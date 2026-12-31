@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.56.0] - 2026-12-31
+
+### Added
+
+- The message box's profile list marks the default profile with a `*` after its name.
+- Shift-clicking a profile in that list, or pressing Shift+Enter on it, makes it the default.
+
 ### Changed
 
 - A turn's summary says how its last reply stopped, such as Stopped by a content filter at 10:36.
@@ -1139,7 +1146,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Light and dark themes, narrow layouts, and collapsible, resizable session panels.
 - Hosting at the root or a subpath, with GitHub Pages deployment on version tags.
 
-[Unreleased]: https://github.com/k4yt3x/meka-studio/compare/0.55.0...HEAD
+[Unreleased]: https://github.com/k4yt3x/meka-studio/compare/0.56.0...HEAD
+[0.56.0]: https://github.com/k4yt3x/meka-studio/compare/0.55.0...0.56.0
 [0.55.0]: https://github.com/k4yt3x/meka-studio/compare/0.54.0...0.55.0
 [0.54.0]: https://github.com/k4yt3x/meka-studio/compare/0.53.0...0.54.0
 [0.53.0]: https://github.com/k4yt3x/meka-studio/compare/0.52.0...0.53.0

@@ -69,7 +69,7 @@ export function MessageComposer({
   onResize: (height: number) => void;
   resizeGeneration: number;
   permission: ComponentProps<typeof PermissionSelect>;
-  profile: ComponentProps<typeof ProfileSelect>;
+  profile: Omit<ComponentProps<typeof ProfileSelect>, 'onError'>;
   /** Shown after the profile: the project picker. */
   project?: ReactNode;
   attachments: {
@@ -448,7 +448,7 @@ export function MessageComposer({
             </Button>
             <div className="composer-selectors">
               <PermissionSelect {...permission} />
-              <ProfileSelect {...profile} />
+              <ProfileSelect {...profile} onError={onError} />
               {project}
               {meter}
             </div>

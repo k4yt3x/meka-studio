@@ -4105,6 +4105,31 @@ progress:where(:not([data-surface^='monaco'] *))::-moz-progress-bar {
 .profile-popup .composer-select-option > span:first-child {
   min-width: 0;
 }
+/* The default profile's mark: an asterisk drawn, so that it is as plain in any font, a little
+   smaller than the name it follows and a little apart from it. It hangs from a point of no width
+   after the name's last character, and its room is kept at the end of every line instead: a mark
+   that took room in the line would wrap alone under a name that fills it, and one whose margins
+   cancel its width does so only as exactly as a browser rounds them, which wraps a name with room
+   to spare. That point is as tall as the name's line and the mark stands in its middle, where the
+   row's check mark stands too; an offset from the baseline would center it in one font alone. */
+.profile-default {
+  position: relative;
+  display: inline-block;
+  height: 1lh;
+  vertical-align: top;
+}
+.profile-default > svg {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0.25em;
+  width: 0.9em;
+  height: 0.9em;
+  margin: auto 0;
+}
+.profile-popup .composer-select-option > span:first-child:has(> .profile-default) {
+  padding-right: 1.15em;
+}
 .composer-select-option {
   min-height: 36px;
 }

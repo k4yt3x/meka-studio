@@ -312,6 +312,26 @@ export function providerGroups(
   }
   return ranked([...groups.values()], order.accounts);
 }
+/**
+ * A profile's name as a list that holds words alone shows it: Meka's default, the one a session
+ * gets when it names none, with the asterisk a list that draws its rows marks it by.
+ */
+export function profileLabel(profile: Schema['ProfileView']) {
+  return profile.default ? `${profile.name}*` : profile.name;
+}
+/**
+ * What a profile's row says on a closer look, in a list a session's profile is picked from: its
+ * model, and on a line of its own below it that it is the default, or how to make it one where
+ * `settable` says the list can.
+ */
+export function profileHint(profile: Schema['ProfileView'], settable: boolean) {
+  const note = profile.default
+    ? 'Default'
+    : settable
+      ? 'Shift-click makes it the default'
+      : undefined;
+  return [profile.model, note].filter(Boolean).join('\n') || undefined;
+}
 /** Those `order` names first, as it has them, then the rest as they were. */
 function ranked<T extends { name: string }>(items: T[], order: readonly string[]): T[] {
   const rank = new Map(order.map((name, index) => [name, index]));

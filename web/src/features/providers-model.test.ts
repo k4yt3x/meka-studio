@@ -8,6 +8,8 @@ import {
   parametersProblem,
   patchProfileBody,
   profileDraft,
+  profileHint,
+  profileLabel,
   providerGroups,
   readsAccountKey,
   readsProfileKey,
@@ -226,6 +228,31 @@ it('lists profiles under their accounts, and an account only a profile names aft
   ]);
   expect(groups[2]?.account).toBeUndefined();
   expect(providerGroups(undefined, [profile('a', 'work')])[0]?.backend).toBe('anthropic-messages');
+});
+
+it('marks the default profile in a list, and says on a closer look how to make another one', () => {
+  const profile = (name: string, isDefault: boolean, model?: string) => ({
+    name,
+    account: 'work',
+    backend: 'anthropic-messages',
+    default: isDefault,
+    vision: true,
+    ...(model ? { model } : {}),
+  });
+  expect(profileLabel(profile('opus', true))).toBe('opus*');
+  expect(profileLabel(profile('haiku', false))).toBe('haiku');
+  // Its model, and on a line below it that it is the default, which it says whoever looks.
+  expect(profileHint(profile('opus', true, 'claude-opus'), true)).toBe('claude-opus\nDefault');
+  expect(profileHint(profile('opus', true, 'claude-opus'), false)).toBe('claude-opus\nDefault');
+  // How to make it the default only where the list can, and never on the default itself.
+  expect(profileHint(profile('haiku', false, 'claude-haiku'), true)).toBe(
+    'claude-haiku\nShift-click makes it the default',
+  );
+  expect(profileHint(profile('haiku', false, 'claude-haiku'), false)).toBe('claude-haiku');
+  // A profile that names no model says the rest alone, or nothing.
+  expect(profileHint(profile('bare', true), false)).toBe('Default');
+  expect(profileHint(profile('bare', false), true)).toBe('Shift-click makes it the default');
+  expect(profileHint(profile('bare', false), false)).toBeUndefined();
 });
 
 it('puts accounts and profiles in the order given, with ones it does not name after', () => {
