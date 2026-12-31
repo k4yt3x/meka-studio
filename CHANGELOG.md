@@ -7,46 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.55.0] - 2026-12-31
+
 ### Added
 
+- All changes, in Git's Changes, shows every changed file's comparison in one page of the workbench.
+- With All changes in front, selecting a file in Changes scrolls to it; the list marks your place.
+- A file's name in All changes folds its changes away, and shows them again.
+- Fold all, over All changes, folds every file's changes, and Unfold all shows them again.
+- Unchanged lines, over All changes, shows each file whole, as this browser remembers.
 - Right-clicking in the editor offers Mention in Message, which adds the file's path and lines.
 - An @ button over an open file mentions it in the message.
 - `![caption](path)` in a reply shows a picture, sound or video on the Meka host in place.
 - A Markdown file's preview shows its pictures, sound and video in place.
 - A link to a file takes a range of lines as `path:10-20`, as a mention of lines writes it.
-- The docs hold the text that tells Meka's agents what the display draws, for its instructions.
-- A refused or filtered reply says why under it, in the provider's own words.
-- A Claude subscription signs in with a long-lived token too, in Providers.
 - A link to another site ends in an arrow, setting it apart from a link to a file.
 - Opening a link to another site asks first, naming its site over the whole address.
 - Don't ask again opens a site's links at once; General, in Settings, lists those sites.
+- A reply that was refused, filtered or cut at a limit says so under it, with the provider's reason.
+- A Claude subscription signs in with a long-lived token too, in Providers.
+- The docs hold the text that tells Meka's agents what the display draws, for its instructions.
 
 ### Changed
 
 - **Breaking:** Meka Studio requires Meka 0.100.0 or newer.
 - The desktop app comes with Meka 0.100.0.
-- The … menu over an open tab leaves Pin and the close options to the tab's own menu.
-- Schedules folds a long prompt, and a gate's long command, to its first lines, with Show more.
 - The desktop app opens on the session you had open last, not on a new conversation.
+- Scrolled up in a running turn, finished steps and thinking fold unless they are in your view.
+- Steps and thinking kept open in your view fold once you scroll past them or back to the latest.
+- A model's refusal is no longer repeated in a warning under the conversation.
 - A picture you sent, or one in a tool's result, shows as large as it is, within the conversation.
 - A diagram in a message is as tall as two thirds of the window at most, where it was 520 pixels.
 - A picture or diagram opened in full floats over the dimmed window, its controls around it.
 - A press beside a picture or diagram opened in full closes it; a diagram is enlarged to fit.
-- A reply that was refused, filtered or cut at a limit says so under it.
-- A model's refusal is no longer repeated in a warning under the conversation.
 - A link's tooltip is the address it leads to, not a title written for it.
 - Only web and mail addresses are links; an address of another kind shows as its words.
 - A link in a PDF, an address in the editor and a terminal's hyperlink ask as any link does.
+- The … menu over an open tab leaves Pin and the close options to the tab's own menu.
+- Changes no longer names its repository over the list; a branch's details name it.
+- Schedules folds a long prompt, and a gate's long command, to its first lines, with Show more.
 - An explanation in Settings shows when the pointer rests on what it explains, not under it.
-- Scrolled up in a running turn, finished steps and thinking fold unless they are in your view.
-- Steps and thinking kept open in your view fold once you scroll past them, or at the latest.
 
 ### Fixed
 
-- A relative link in a skill, a memory or the instructions no longer opens a Meka Studio address.
-- Notes, times and a tool's state in the conversation follow its font size, as its words do.
 - Thinking you were reading scrolled up no longer folds under you as its turn ends.
+- Notes, times and a tool's state in the conversation follow its font size, as its words do.
+- A relative link in a skill, a memory or the instructions no longer opens a Meka Studio address.
 - On a touch screen, comparing a long file changed in several places shows only what changed.
+- Staging a new file with the keyboard keeps the keyboard on its row in Changes.
 
 ### Security
 
@@ -1124,7 +1132,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Light and dark themes, narrow layouts, and collapsible, resizable session panels.
 - Hosting at the root or a subpath, with GitHub Pages deployment on version tags.
 
-[Unreleased]: https://github.com/k4yt3x/meka-studio/compare/0.54.0...HEAD
+[Unreleased]: https://github.com/k4yt3x/meka-studio/compare/0.55.0...HEAD
+[0.55.0]: https://github.com/k4yt3x/meka-studio/compare/0.54.0...0.55.0
 [0.54.0]: https://github.com/k4yt3x/meka-studio/compare/0.53.0...0.54.0
 [0.53.0]: https://github.com/k4yt3x/meka-studio/compare/0.52.0...0.53.0
 [0.52.0]: https://github.com/k4yt3x/meka-studio/compare/0.51.1...0.52.0

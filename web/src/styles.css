@@ -2265,6 +2265,91 @@ pre.bounded {
   min-width: 0;
   overflow: hidden;
 }
+/* A comparison among several a view scrolls: as tall as what it shows. A mouse's editor is no
+   taller than the view, and stays in it while the rest passes; a touch screen's draws only the
+   lines in sight by itself. */
+.code-fitted {
+  position: relative;
+}
+.code-fitted > .code-surface {
+  position: sticky;
+  top: var(--fit-top);
+  isolation: isolate;
+}
+.code-surface[data-fitted] {
+  overflow: visible;
+}
+.code-surface[data-fitted] .cm-editor {
+  height: auto;
+}
+/* All a repository's changes, each file's under its name, which stays in sight while they pass.
+   The view holds its reader's place itself, by the file they are in. */
+.all-changes {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overflow-anchor: none;
+}
+.all-changes-head {
+  --icon: 16px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--head);
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 0.78rem;
+}
+.all-changes-file + .all-changes-file .all-changes-head {
+  border-top: 1px solid var(--border);
+}
+/* A file's name, which folds its changes away and shows them again; under its arrow, as the
+   list's entries are, where it has none to fold. */
+.all-changes-fold {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+button.all-changes-fold {
+  cursor: pointer;
+}
+.all-changes-fold:focus-visible {
+  outline-offset: -2px;
+}
+.all-changes-fold[aria-expanded='true'] .file-tree-twisty svg {
+  transform: rotate(90deg);
+}
+.all-changes-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--git);
+}
+.all-changes-head .button {
+  min-height: 24px;
+  height: 24px;
+}
+.all-changes-note {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 0.8rem;
+}
 .code-preview {
   flex: 1;
   min-height: 0;
@@ -6902,13 +6987,17 @@ details > summary:has(.inline-heading) {
 }
 /* What git says of an entry: its name in the colour of the change, with a letter, or a dot for a
    folder holding changes; an ignored one dimmed, as a hidden one is. */
-.file-tree-row[data-git='modified'] {
+:is(.file-tree-row, .all-changes-head)[data-git='modified'] {
   --git: var(--warning);
 }
-.file-tree-row:is([data-git='added'], [data-git='untracked'], [data-git='renamed']) {
+:is(.file-tree-row, .all-changes-head):is(
+  [data-git='added'],
+  [data-git='untracked'],
+  [data-git='renamed']
+) {
   --git: var(--success);
 }
-.file-tree-row:is([data-git='deleted'], [data-git='conflicted']) {
+:is(.file-tree-row, .all-changes-head):is([data-git='deleted'], [data-git='conflicted']) {
   --git: var(--danger);
 }
 .file-tree-row[data-git]:not([data-git='ignored']) .file-tree-name,
@@ -6943,24 +7032,23 @@ details > summary:has(.inline-heading) {
     opacity: 1;
   }
 }
-/* Changes: the tree's rows, one for each change, with the folder it is in after its name. */
-.changes-repo {
+/* The lines all the changes add and remove, as far in as the message under the list. Where the
+   bar has no room for them they wrap whole under an empty first line, out of sight, and its
+   buttons keep their place. */
+.changes-total {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
   min-width: 0;
-  padding: 0 6px;
-  font-weight: 600;
-}
-.changes-repo > span {
+  height: 1lh;
+  margin-left: 6px;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
-.changes-repo > svg {
-  flex-shrink: 0;
-  color: var(--muted);
+.changes-total::before {
+  content: '';
+  height: 1lh;
 }
+/* Changes: the tree's rows, one for each change, with the folder it is in after its name. */
 .changes-list {
   --depth: 0;
   margin-block: 0;

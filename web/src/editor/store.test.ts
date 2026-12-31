@@ -2,9 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
 import type { GatewayClient } from '../api/gateway';
 import {
+  allChangesOf,
+  allChangesTab,
   commitOf,
   commitTab,
   EditorStore,
+  fileOf,
   lineEnding,
   readText,
   terminalTab,
@@ -579,6 +582,79 @@ describe('editor store', () => {
     expect(documents.drop).not.toHaveBeenCalledWith(key);
     store.openCommitFile('s', { ...commit, commit: 'c2' });
     expect(store.tabs('s').active).toBe(commitTab({ ...commit, commit: 'c2' }));
+  });
+
+  it('keeps one tab of all a repository changed, apart from its files, and puts it back', () => {
+    const key = allChangesTab('/w');
+    expect(allChangesOf(key)).toBe('/w');
+    expect(allChangesOf('/w/changes:x')).toBeUndefined();
+    expect(fileOf(key)).toBeUndefined();
+    const kept: Kept = {
+      read: () => ({ tabs: [key, '/w/b.ts'], active: '/w/b.ts' }),
+      write: () => {},
+      forget: () => {},
+      view: () => undefined,
+      writeView: () => {},
+    };
+    const { store, documents } = setup({ '/w/b.ts': { text: 'b', version: 'v0' } }, kept);
+    store.restore('s', []);
+    expect(store.tabs('s')).toMatchObject({ keys: [key, '/w/b.ts'], active: '/w/b.ts' });
+    // Asked for again, the same tab shows; it is no file to read, follow or rename.
+    store.openAllChanges('s', '/w');
+    expect(store.tabs('s')).toMatchObject({ keys: [key, '/w/b.ts'], active: key });
+    expect(store.file(key)).toBeUndefined();
+    expect(store.folders('s')).toEqual(['/w']);
+    store.moved('/w', '/v');
+    expect(store.tabs('s').keys).toEqual([key, '/v/b.ts']);
+    store.close('s', [key]);
+    expect(documents.drop).not.toHaveBeenCalledWith(key);
+    expect(store.tabs('s').keys).toEqual(['/v/b.ts']);
+  });
+
+  it('has the tab of all changes show a file once, tells where its reader is, and folds files', () => {
+    const { store } = setup({ '/w/a.ts': { text: 'a', version: 'v0' } });
+    const key = allChangesTab('/w');
+    // With no such tab there is nothing to show it in.
+    store.revealChange('s', '/w', '/w/a.ts');
+    expect(store.takeReveal(key)).toBeUndefined();
+    store.openAllChanges('s', '/w');
+    store.open('s', '/w/a.ts');
+    store.revealChange('s', '/w', '/w/a.ts');
+    expect(store.tabs('s').active).toBe(key);
+    expect(store.takeReveal(key)).toBe('/w/a.ts');
+    expect(store.takeReveal(key)).toBeUndefined();
+    const told = vi.fn();
+    const stop = store.subscribeReading(told);
+    store.read(key, '/w/a.ts', 10);
+    store.read(key, '/w/a.ts', 250);
+    expect(told).toHaveBeenCalledTimes(1);
+    expect(store.readingIn(key)).toEqual({ path: '/w/a.ts', offset: 250 });
+    store.read(key, '/w/b.ts');
+    expect(told).toHaveBeenCalledTimes(2);
+    // A file's changes fold away, and show again.
+    store.fold(key, '/w/a.ts', true);
+    store.fold(key, '/w/b.ts', true);
+    store.fold(key, '/w/b.ts', false);
+    expect([...store.foldedIn(key)]).toEqual(['/w/a.ts']);
+    // All those named fold, and no other; none named, they all show.
+    const drawn = vi.fn();
+    const quiet = store.subscribe(drawn);
+    store.foldAll(key, ['/w/b.ts', '/w/c.ts']);
+    expect([...store.foldedIn(key)]).toEqual(['/w/b.ts', '/w/c.ts']);
+    store.foldAll(key, ['/w/c.ts', '/w/b.ts']);
+    expect(drawn).toHaveBeenCalledTimes(1);
+    store.foldAll(key, []);
+    expect(store.foldedIn(key).size).toBe(0);
+    quiet();
+    store.fold(key, '/w/a.ts', true);
+    // Closed, the tab keeps none of it.
+    store.revealChange('s', '/w', '/w/a.ts');
+    store.close('s', [key]);
+    expect(told).toHaveBeenCalledTimes(3);
+    expect(store.readingIn(key)).toBeUndefined();
+    expect(store.takeReveal(key)).toBeUndefined();
+    expect(store.foldedIn(key).size).toBe(0);
+    stop();
   });
 
   it('shows the tab shown before a reload, as the place opens with none of its own', () => {

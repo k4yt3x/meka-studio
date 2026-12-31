@@ -478,6 +478,14 @@ export function SessionsPage({
         opening.current.store.openCommitFile(opening.current.place, file, how);
         showWorkbench();
       },
+      openAllChanges: (repo) => {
+        opening.current.store.openAllChanges(opening.current.place, repo);
+        showWorkbench();
+      },
+      revealChange: (path, repo) => {
+        opening.current.store.revealChange(opening.current.place, repo, path);
+        showWorkbench();
+      },
       folder: filesStart,
       openTerminal: terminalAvailable ? (cwd) => terminalStarter.current(cwd) : undefined,
       showFile: (path) => reveal(parent(path), basename(path)),

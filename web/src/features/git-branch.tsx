@@ -2,14 +2,16 @@ import * as Popover from '@radix-ui/react-popover';
 import { GitBranch, TriangleAlert } from 'lucide-react';
 import type { Gateway } from '../api/gateway';
 import { useOverlayPadding } from '../components/visual-viewport';
+import { basename } from '../files/paths';
 
 type GitStatus = Gateway['GitStatus'];
 
 /**
- * The branch of a repository, with the commits it is ahead of its upstream and behind; it opens to
- * say all git says of it, as a touch screen shows no tooltip.
+ * The branch of the repository at `repo`, with the commits it is ahead of its upstream and behind;
+ * it opens to say all git says of it, and the repository's name, as a touch screen shows no
+ * tooltip.
  */
-export function Branch({ status }: { status: GitStatus }) {
+export function Branch({ status, repo }: { status: GitStatus; repo: string }) {
   const collisionPadding = useOverlayPadding();
   const name = status.branch ?? status.commit?.slice(0, 7);
   if (!name) return null;
@@ -61,6 +63,9 @@ export function Branch({ status }: { status: GitStatus }) {
             {status.branch && status.commit && (
               <p className="muted">At commit {status.commit.slice(0, 7)}</p>
             )}
+            <p className="muted" title={repo}>
+              In {basename(repo)}
+            </p>
             {status.too_many && (
               <p className="branch-details-warning">
                 <TriangleAlert size={13} aria-hidden="true" />

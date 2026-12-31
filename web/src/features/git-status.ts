@@ -3,12 +3,17 @@ import { useQueryClient } from '@tanstack/react-query';
 import { isProblem, type Gateway } from '../api/gateway';
 import { gatewayKey, useConnection, useGateway } from '../connections/context';
 import { readText } from '../editor/store';
-import { GIT_FILE, GIT_STATUS, gitMarks } from '../files/git';
-import { parent } from '../files/paths';
+import { useEditorStore } from '../editor/use-editor';
+import { isFolderChange } from '../files/changes-tree';
+import { DIFF_STAT, GIT_FILE, GIT_STATUS, gitMarks } from '../files/git';
+import { join, parent, within } from '../files/paths';
+import { useFolderWatches } from '../files/watch';
 import { useToolsFinished } from '../session/hooks';
 
 /** How long git is waited on after a change, so a burst of them reads its status once. */
 const GIT_REFRESH_MS = 500;
+/** The most folders of changed files followed for changes, beside the repository's own. */
+const MAX_FOLLOWED = 16;
 
 /**
  * Reads again, in a moment, the status of the repository it is given, or of every repository
@@ -52,6 +57,51 @@ export function useGitRefresh(place: string): (repo?: string) => void {
     if (finished !== undefined) refresh();
   }, [finished, refresh]);
   return refresh;
+}
+
+/**
+ * Has the status of the repository `repo` read again as what it tells of may have changed: its
+ * folder and its git folder, the folders of the files `status` says changed and of those open in
+ * `place`, and each tool call the session `place` finishes.
+ */
+export function useRepositoryFollowed(
+  place: string,
+  repo: string,
+  status: Gateway['GitStatus'] | undefined,
+) {
+  const store = useEditorStore();
+  const refresh = useGitRefresh(place);
+  const gitDir = status?.git_dir ?? undefined;
+  const followed = [
+    ...new Set([
+      repo,
+      ...(gitDir ? [gitDir] : []),
+      ...(status?.changes ?? [])
+        .filter(
+          (change) =>
+            change.kind !== 'ignored' && !isFolderChange(change) && change.kind !== 'deleted',
+        )
+        .map((change) => parent(join(repo, change.path)))
+        .slice(0, MAX_FOLLOWED),
+      ...store.folders(place).filter((folder) => within(folder, repo)),
+    ]),
+  ];
+  useFolderWatches(followed, () => refresh(repo));
+}
+
+/**
+ * The lines each change of the repository `repo` adds and removes, counted again whenever its
+ * status is read again, which `read` tells.
+ */
+export function useDiffStat(repo: string, read: number) {
+  const lines = useGateway<Gateway['DiffStat']>(DIFF_STAT, { repo });
+  // Counted before the status was read, they are counted again, once for all who ask.
+  const counted = Math.max(lines.dataUpdatedAt, lines.errorUpdatedAt);
+  const recount = lines.refetch;
+  useEffect(() => {
+    if (counted < read) void recount({ cancelRefetch: false });
+  }, [counted, read, recount]);
+  return lines;
 }
 
 /**

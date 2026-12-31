@@ -3,13 +3,13 @@ import type { EditorState, Extension, Text } from '@codemirror/state';
 
 /**
  * What makes a document a comparison with `original`: what was taken out shows above what came
- * in, and long stretches the same are folded away.
+ * in, and long stretches the same are folded away unless `unchanged` has them show.
  */
-export function comparison(original: string): Extension {
+export function comparison(original: string, unchanged: boolean): Extension {
   return unifiedMergeView({
     original: original.replaceAll('\r\n', '\n'),
     mergeControls: false,
-    collapseUnchanged: {},
+    ...(!unchanged && { collapseUnchanged: {} }),
     // The library's own setting gives up on an exact diff past a few thousand characters and then
     // takes all between a long file's first change and its last for changed, which suits a
     // document diffed at each keystroke. This one is diffed once, so exactly, for up to a second.

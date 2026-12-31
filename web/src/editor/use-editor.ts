@@ -17,6 +17,17 @@ export function useEditorStore(): EditorStore {
 }
 
 /**
+ * The file, absolute, the reader of the tab `key`, of all a repository's changes, is at, read
+ * again as they come to another; none without such a tab.
+ */
+export function useReading(key: string | undefined): string | undefined {
+  const store = editorStore(useRuntime());
+  return useSyncExternalStore(store.subscribeReading, () =>
+    key === undefined ? undefined : store.readingIn(key)?.path,
+  );
+}
+
+/**
  * The editor's text size: the one Settings keeps, until Ctrl with the wheel or keys changes it for
  * as long as the editor stays; `zoomBy` takes a step up or down, or `0` for the size kept.
  */

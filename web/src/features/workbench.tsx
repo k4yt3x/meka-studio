@@ -11,6 +11,7 @@ import {
   Columns2,
   Copy,
   CopyX,
+  Diff,
   DoorOpen,
   Download,
   ExternalLink,
@@ -68,6 +69,7 @@ import {
   type CompareProps,
 } from '../editor/surface';
 import {
+  allChangesOf,
   commitOf,
   commitTab,
   fileOf,
@@ -80,6 +82,7 @@ import {
 } from '../editor/store';
 import { ApiError } from '../api/client';
 import { isProblem, type Gateway, type GatewayClient } from '../api/gateway';
+import { AllChangesBody } from './all-changes';
 import { TerminalView } from './terminal-view';
 import { useCommittedText, useGitFile } from './git-status';
 import { LineCounts } from './line-counts';
@@ -180,7 +183,9 @@ export function Workbench({
       ? terminalName(id)
       : commit
         ? `${basename(commit.path)} (${commit.commit.slice(0, 7)})`
-        : basename(key);
+        : allChangesOf(key) !== undefined
+          ? 'All changes'
+          : basename(key);
   };
   /** Those of `keys` a person may close: the tabs not pinned. */
   const closable = (keys: readonly string[]) => keys.filter((key) => !isPinned(tabs, key));
@@ -249,7 +254,7 @@ export function Workbench({
           ? store.terminal(id)?.cwd
           : commit
             ? parent(join(commit.repo, commit.path))
-            : parent(shown)) ||
+            : (allChangesOf(shown) ?? parent(shown))) ||
       workspace?.folder ||
       '~';
     setNewFile(/[\\/]$/.test(folder) ? folder : folder + separator(folder));
@@ -272,6 +277,7 @@ export function Workbench({
   );
   const active = tabs.active ? store.file(tabs.active) : undefined;
   const activeCommit = tabs.active ? commitOf(tabs.active) : undefined;
+  const activeChanges = tabs.active ? allChangesOf(tabs.active) : undefined;
   /** What a menu holds of the tab `key` itself: keeping it open, pinning it, and closing. */
   const tabItems = (key: string, { Item }: MenuParts) => {
     const pinned = isPinned(tabs, key);
@@ -333,7 +339,7 @@ export function Workbench({
         ? store.terminal(terminal)?.cwd
         : commit
           ? join(commit.repo, commit.path)
-          : key;
+          : (allChangesOf(key) ?? key);
     return (
       <>
         {terminal !== undefined && workspace?.openTerminal && (
@@ -552,6 +558,17 @@ export function Workbench({
           onZoom={zoomBy}
         />
       )}
+      {tabs.active && activeChanges !== undefined && (
+        <AllChangesBody
+          key={tabs.active}
+          store={store}
+          place={place}
+          repo={activeChanges}
+          menu={<MoreMenu label="More for All changes">{more(tabs.active)}</MoreMenu>}
+          fontSize={fontSize}
+          onZoom={zoomBy}
+        />
+      )}
       {newFile !== undefined && (
         <NewFileDialog
           start={newFile}
@@ -619,6 +636,7 @@ function Tab({
   const collisionPadding = useOverlayPadding();
   const terminal = terminalOf(tab);
   const commit = commitOf(tab);
+  const changes = allChangesOf(tab);
   const file = store.file(tab);
   return (
     <ContextMenu.Root modal={false}>
@@ -636,7 +654,7 @@ function Tab({
               ? store.terminal(terminal)?.cwd
               : commit
                 ? `${commit.path} at ${commit.commit.slice(0, 7)}`
-                : tab
+                : (changes ?? tab)
           }
           onMouseDown={(event) => {
             // Pressed over tabs too many to fit, the middle button would start the browser's own
@@ -659,14 +677,16 @@ function Tab({
             onClick={onShow}
             onDoubleClick={onKeep}
           >
-            {terminal === undefined ? (
+            {terminal !== undefined ? (
+              <SquareTerminal size={15} aria-hidden="true" />
+            ) : changes !== undefined ? (
+              <Diff size={15} aria-hidden="true" />
+            ) : (
               <img
                 src={iconUrl(fileIconName(commit ? basename(commit.path) : name), dark)}
                 alt=""
                 draggable={false}
               />
-            ) : (
-              <SquareTerminal size={15} aria-hidden="true" />
             )}
             <span>{name}</span>
           </button>

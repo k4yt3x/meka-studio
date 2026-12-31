@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import * as monaco from 'monaco-editor/editor/editor.api';
 import 'monaco-editor/features/register.all';
 import 'monaco-editor/languages/definitions/register.all';
@@ -9,7 +9,7 @@ import { grammars, loadGrammar, loadThemes } from '../components/highlighter';
 import { useTextZoom } from '../components/text-zoom';
 import { basename, language, selectedLines, type LineTarget } from '../files/paths';
 import type { EditorStore, OpenFile } from './store';
-import type { CompareProps, SurfaceProps } from './surface';
+import type { CompareProps, Fit, SurfaceProps } from './surface';
 
 /**
  * The desktop's editor: Monaco, VS Code's own, highlighting with the same Shiki grammars and
@@ -293,6 +293,179 @@ function followSize(
 }
 
 /**
+ * Fits `editor`, in `host` within `outer`, to a view that scrolls several comparisons: `outer` is
+ * as tall as all the editor shows, while the editor itself is no taller than the view, stays in it
+ * as `outer` passes, and shows what of `outer` the view is over. An editor as tall as all it shows
+ * would draw every line of it. Until the two are compared, which it would show in full meanwhile,
+ * it is hidden. The wheel is left to the view, but for a turn sideways.
+ *
+ * The view is told when the text under its top edge moves without it: as lines above it come and
+ * go or fold away, which a line in sight, followed through that, tells; or as the editor, with the
+ * keyboard, scrolls to bring its cursor into sight. The view follows or not, and the
+ * editor is then where the view has it.
+ */
+function followFit(
+  outer: HTMLElement,
+  host: HTMLElement,
+  editor: monaco.editor.IStandaloneDiffEditor,
+  fit: Fit,
+) {
+  const { scroller, top } = fit;
+  const original = editor.getOriginalEditor();
+  const modified = editor.getModifiedEditor();
+  let full = 0;
+  /** How far down all the editor shows the view's top is, under what stays there. */
+  let above = 0;
+  /** Where the view has the editor scrolled to. */
+  let placed = 0;
+  let placing = false;
+  let room = -1;
+  /** The first of the lines `lines` holds to start `from` down all the editor shows, or further. */
+  const firstFrom = (lines: monaco.Range, from: number) => {
+    let low = lines.startLineNumber;
+    let high = lines.endLineNumber;
+    if (modified.getTopForLineNumber(high) < from) return undefined;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (modified.getTopForLineNumber(middle) >= from) high = middle;
+      else low = middle + 1;
+    }
+    return low;
+  };
+  /**
+   * The line followed, as it read then, and how far under the editor's top it starts: the first
+   * changed line all in sight in the view, which shows whether stretches the same are folded away
+   * or not, or with none, the first line all in sight. The editor itself may show more than the
+   * view does of it, as at its end, where it is partly above the view.
+   */
+  const line = modified.createDecorationsCollection();
+  let held: { text: string; under: number } | undefined;
+  const hold = () => {
+    const model = modified.getModel();
+    line.clear();
+    held = undefined;
+    // With its start in sight the editor has no lines above the view's top to come and go.
+    if (!model || above <= 0) return;
+    let first: number | undefined;
+    for (const lines of modified.getVisibleRanges())
+      if ((first = firstFrom(lines, above)) !== undefined) break;
+    if (first === undefined) return;
+    const from = first;
+    // A change that only takes lines out is at the line they followed.
+    const change = editor
+      .getLineChanges()
+      ?.find((each) => (each.modifiedEndLineNumber || each.modifiedStartLineNumber) >= from);
+    const changed = change && Math.max(from, change.modifiedStartLineNumber);
+    const at =
+      changed !== undefined && modified.getBottomForLineNumber(changed) <= above + room
+        ? changed
+        : from;
+    held = { text: model.getLineContent(at), under: modified.getTopForLineNumber(at) - placed };
+    line.set([
+      {
+        range: new monaco.Range(at, 1, at, model.getLineMaxColumn(at)),
+        options: {
+          stickiness: monaco.editor.TrackedRangeStickiness.NeverGrowsWhenTypingAtEdges,
+        },
+      },
+    ]);
+  };
+  const place = () => {
+    above = scroller.getBoundingClientRect().top + top - outer.getBoundingClientRect().top;
+    placed = Math.max(0, Math.min(above, full - host.clientHeight));
+    placing = true;
+    modified.setScrollTop(placed);
+    placing = false;
+    hold();
+  };
+  /** Where the editor is scrolled to with the line held where it was; none where it is no more. */
+  const kept = () => {
+    const model = modified.getModel();
+    const range = line.getRange(0);
+    if (!model || !held || !range || model.getValueInRange(range) !== held.text) return undefined;
+    return modified.getTopForLineNumber(range.startLineNumber) - held.under;
+  };
+  let width = -1;
+  let compared = false;
+  let shown = false;
+  const size = () => {
+    // In one column the left editor has no room, and says nothing of how tall the two are.
+    full = !compared
+      ? fit.height
+      : original.getLayoutInfo().width > 0
+        ? Math.max(original.getContentHeight(), modified.getContentHeight())
+        : modified.getContentHeight();
+    // Ahead of what is measured: measured at no height, a view scrolled to its end would be
+    // scrolled back by as much, for good.
+    outer.style.height = `${full}px`;
+    width = outer.clientWidth;
+    room = scroller.clientHeight - top;
+    const tall = Math.max(0, Math.min(full, room));
+    host.style.height = `${tall}px`;
+    editor.layout({ width, height: tall });
+    if (!compared) return;
+    if (!shown) {
+      shown = true;
+      host.style.visibility = '';
+      return place();
+    }
+    const focused = original.hasWidgetFocus() || modified.hasWidgetFocus();
+    const moved = ((focused ? undefined : kept()) ?? modified.getScrollTop()) - placed;
+    if (Math.abs(moved) >= 1) fit.follow(moved, focused);
+    place();
+  };
+  // What the editor tells of is acted on once it is done with what it was doing: laid out in the
+  // middle of that, it draws lines it has not finished placing, and fails.
+  let waiting = false;
+  let over = false;
+  const later = () => {
+    if (waiting) return;
+    waiting = true;
+    queueMicrotask(() => {
+      waiting = false;
+      if (!over) size();
+    });
+  };
+  host.style.visibility = 'hidden';
+  const sized = new ResizeObserver(() => {
+    if (outer.clientWidth !== width || scroller.clientHeight - top !== room) size();
+  });
+  sized.observe(scroller);
+  sized.observe(outer);
+  scroller.addEventListener('scroll', place, { passive: true });
+  const sideways = (event: WheelEvent) => {
+    // With Shift a wheel turns sideways, which some browsers say as a turn down still.
+    const turn = event.shiftKey ? event.deltaX || event.deltaY : event.deltaX;
+    if (event.ctrlKey || !turn || (!event.shiftKey && Math.abs(turn) < Math.abs(event.deltaY)))
+      return;
+    event.preventDefault();
+    modified.setScrollLeft(modified.getScrollLeft() + turn);
+  };
+  host.addEventListener('wheel', sideways, { passive: false });
+  const listeners = [
+    original.onDidContentSizeChange(later),
+    modified.onDidContentSizeChange(later),
+    editor.onDidUpdateDiff(() => {
+      compared = true;
+      later();
+    }),
+    modified.onDidScrollChange((event) => {
+      if (!placing && event.scrollTopChanged) later();
+    }),
+  ];
+  size();
+  return {
+    disconnect() {
+      over = true;
+      sized.disconnect();
+      scroller.removeEventListener('scroll', place);
+      host.removeEventListener('wheel', sideways);
+      for (const listener of listeners) listener.dispose();
+    },
+  };
+}
+
+/**
  * Puts Mention in Message first in `editor`'s right-click menu, and among its commands: it gives
  * `mention` the lines the selection covers, or the cursor's. The key returned says whether the
  * menu offers it.
@@ -317,6 +490,16 @@ function offerMention(
     },
   });
   return offered;
+}
+
+/**
+ * Has Monaco's tooltips and the code in them made by the page's own services. Monaco has them made
+ * by those of the editor made last, which within a comparison are the comparison's, and go with
+ * it: a menu or a toolbar made after that, in a comparison still showing, would fail. An editor of
+ * no comparison, made after one and let go at once, leaves them with services that stay.
+ */
+function keepServices() {
+  monaco.editor.create(document.createElement('div'), { model: null }).dispose();
 }
 
 /** Follows the page's theme. */
@@ -483,7 +666,8 @@ export function Surface({
 
 /**
  * Text beside other text, the right still to edit where it is a file not read only; side by side
- * where there is room and that is asked for, else one inline. Stretches the same fold away.
+ * where there is room and that is asked for, else one inline. Stretches the same fold away unless
+ * they are to show.
  */
 export function Compare({
   name,
@@ -495,19 +679,23 @@ export function Compare({
   fontSize,
   wrap,
   sideBySide,
+  unchanged = false,
   onZoom,
   onSave,
   controlsRef,
   onStats,
   onLanguage,
   onMention,
+  fit,
 }: CompareProps) {
+  const outer = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   useTextZoom(host, onZoom);
   const editor = useRef<monaco.editor.IStandaloneDiffEditor | undefined>(undefined);
   const told = useRef({ onSave, onStats, onLanguage, onMention });
   const mentionOffered = useRef<monaco.editor.IContextKey<boolean> | undefined>(undefined);
-  const initial = useRef({ fontSize, dark, wrap, sideBySide });
+  const [fitted] = useState(fit);
+  const initial = useRef({ fontSize, dark, wrap, sideBySide, unchanged, fit });
   useEffect(() => {
     told.current = { onSave, onStats, onLanguage, onMention };
   });
@@ -517,12 +705,26 @@ export function Compare({
   useLayoutEffect(() => {
     const element = host.current;
     if (!element) return;
+    const fitted = initial.current.fit;
     const made = monaco.editor.createDiffEditor(element, {
       ...options(initial.current.fontSize, initial.current.dark, initial.current.wrap),
       originalEditable: false,
       renderSideBySide: initial.current.sideBySide,
-      hideUnchangedRegions: { enabled: true },
+      hideUnchangedRegions: { enabled: !initial.current.unchanged },
+      ...(fitted && {
+        scrollBeyondLastLine: false,
+        // Their marks would be of the whole text, beside a part of it.
+        renderOverviewRuler: false,
+        overviewRulerLanes: 0,
+        hideCursorInOverviewRuler: true,
+        overviewRulerBorder: false,
+        // Nothing is put back from a comparison that is only read.
+        renderGutterMenu: false,
+        renderMarginRevertIcon: false,
+        scrollbar: { vertical: 'hidden', handleMouseWheel: false, alwaysConsumeMouseWheel: false },
+      }),
     });
+    keepServices();
     made
       .getModifiedEditor()
       .addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => told.current.onSave?.());
@@ -542,7 +744,10 @@ export function Compare({
       told.current.onStats?.(added, removed);
     });
     editor.current = made;
-    const sized = followSize(element, made);
+    const sized =
+      fitted && outer.current
+        ? followFit(outer.current, element, made, fitted)
+        : followSize(element, made);
     return () => {
       counted.dispose();
       sized.disconnect();
@@ -561,33 +766,59 @@ export function Compare({
       controlsRef.current = null;
     };
   }, [controlsRef]);
-  // Made again only for other text or another file: an edit, which changes the file's state, keeps
-  // the editor as it is, focus and all.
+  // Made again only for another file, or for text in a file's place: an edit, which changes the
+  // file's state, keeps the editor as it is, focus and all, and so does other text to compare,
+  // which the models take as a change to what they hold, so that what is read stays in its place.
   const path = 'file' in modified ? modified.file.path : undefined;
   const text = 'text' in modified ? modified.text : undefined;
+  const apart = text !== undefined;
   const compared = useRef<monaco.editor.ITextModel[]>([]);
+  const sides = useRef<{ left: monaco.editor.ITextModel; right?: monaco.editor.ITextModel }>(
+    undefined,
+  );
+  const given = useRef({ original, text });
+  useLayoutEffect(() => {
+    given.current = { original, text };
+  });
   useLayoutEffect(() => {
     const made = editor.current;
     if (!made) return;
     const open = store && path !== undefined ? store.file(path) : undefined;
-    const left = monaco.editor.createModel(original, 'plaintext');
+    const left = monaco.editor.createModel(given.current.original, 'plaintext');
     // Text stands apart from any file's model.
-    const right = open ? undefined : monaco.editor.createModel(text ?? '', 'plaintext');
+    const right = open
+      ? undefined
+      : monaco.editor.createModel(given.current.text ?? '', 'plaintext');
     const shown = open ? modelFor(store!, open) : right!;
     compared.current = [left, shown];
+    sides.current = right ? { left, right } : { left };
+    // A file's model goes as its tab closes, which is before this does: the editor lets go of it
+    // first, as it takes a model gone from under it for a fault. Told ahead of the editor's own
+    // listener, which is why it is followed before the editor is given the model.
+    const closing = shown.onWillDispose(() => {
+      if (editor.current === made) made.setModel(null);
+    });
     made.setModel({ original: left, modified: shown });
     return () => {
+      closing.dispose();
       // Gone with the diff editor, which goes first, it holds no models to let go of.
       if (editor.current === made) made.setModel(null);
       compared.current = [];
+      sides.current = undefined;
       left.dispose();
       right?.dispose();
     };
-  }, [store, path, text, original]);
+  }, [store, path, apart]);
+  useLayoutEffect(() => {
+    const held = sides.current;
+    if (!held) return;
+    replaceText(held.left, original);
+    if (held.right && text !== undefined) replaceText(held.right, text);
+  }, [store, path, apart, original, text]);
   // Both are highlighted as the file is, as they are made and as a language is chosen for it.
   useLayoutEffect(() => {
     highlightAs(compared.current, name, chosen, (named) => told.current.onLanguage?.(named));
-  }, [store, path, text, original, name, chosen]);
+  }, [store, path, apart, name, chosen]);
   // The file's model keeps up with what is read from disk.
   const file = 'file' in modified ? modified.file : undefined;
   useLayoutEffect(() => {
@@ -598,13 +829,24 @@ export function Compare({
       fontSize,
       wordWrap: wrap ? 'on' : 'off',
       renderSideBySide: sideBySide,
+      hideUnchangedRegions: { enabled: !unchanged },
     });
     editor.current?.getModifiedEditor().updateOptions({ readOnly: readOnly || !file });
-  }, [fontSize, wrap, sideBySide, readOnly, file]);
+  }, [fontSize, wrap, sideBySide, unchanged, readOnly, file]);
   // Only an open file's lines are there to mention: text of a commit stands for no file as it is.
   const mentions = Boolean(onMention && file);
   useEffect(() => {
     mentionOffered.current?.set(mentions);
   }, [mentions]);
-  return <div ref={host} className={HOST} data-surface="monaco-diff" />;
+  const surface = <div ref={host} className={HOST} data-surface="monaco-diff" />;
+  if (!fitted) return surface;
+  return (
+    <div
+      ref={outer}
+      className="code-fitted"
+      style={{ '--fit-top': `${fitted.top}px`, height: fitted.height } as CSSProperties}
+    >
+      {surface}
+    </div>
+  );
 }

@@ -24,6 +24,30 @@ export type ChangeRow =
       depth: number;
     };
 
+/** The most rows listed; past them, how many more changes there are is said. */
+export const MAX_LISTED = 1000;
+
+const NONE: ReadonlySet<string> = new Set();
+
+/** `changes` as {@link changeRows} lists them with every folder open, without the folders' rows. */
+export function changesListed(
+  changes: readonly Change[],
+  tree: boolean,
+): Extract<ChangeRow, { kind: 'change' }>[] {
+  return changeRows(changes, { tree, closed: NONE }).flatMap((row) =>
+    row.kind === 'change' ? [row] : [],
+  );
+}
+
+/**
+ * What tells `change` from the others listed, the same as the change is staged, which may change
+ * its kind: its path, and for a deletion a `/` before it, which no path git tells starts with. A
+ * file taken out of git but left on disk is told twice, as deleted and as new.
+ */
+export function changeKey(change: Change): string {
+  return change.kind === 'deleted' ? `/${change.path}` : change.path;
+}
+
 /** Whether `change` is of a folder: one new as a whole, or a submodule. */
 export function isFolderChange(change: Change): boolean {
   return change.path.endsWith('/') || change.submodule;

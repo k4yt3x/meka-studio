@@ -20,7 +20,7 @@ import {
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
 import { languages } from '@codemirror/language-data';
-import { goToNextChunk, goToPreviousChunk } from '@codemirror/merge';
+import { getChunks, goToNextChunk, goToPreviousChunk } from '@codemirror/merge';
 import { tags } from '@lezer/highlight';
 import { useTextZoom } from '../components/text-zoom';
 import { comparison, lineCounts } from './codemirror-compare';
@@ -379,8 +379,37 @@ export function Surface({
 }
 
 /**
+ * The line of `view`, a comparison, to keep where it is as the comparison is made again: the first
+ * changed line all in sight between `edge` and `end`, the top and the end of what shows of it on
+ * the screen, which shows whether stretches the same are folded away or not; or with none, the
+ * first line all in sight. None where the comparison starts in sight, with no lines above to come
+ * and go, or is out of sight.
+ */
+function lineInSight(view: EditorView, edge: number, end: number) {
+  const top = view.documentTop;
+  const doc = view.state.doc;
+  if (top >= edge) return undefined;
+  let first = view.lineBlockAtHeight(edge - top);
+  if (top + first.top < edge) {
+    if (first.to >= doc.length) return undefined;
+    first = view.lineBlockAt(first.to + 1);
+  }
+  if (top + first.top >= end) return undefined;
+  const last = view.lineBlockAtHeight(end - top);
+  const chunk = getChunks(view.state)?.chunks.find((each) => each.endB >= first.from);
+  // A change that only takes lines out is at the line they came before.
+  const from =
+    chunk && chunk.fromB <= last.from
+      ? Math.max(first.from, Math.min(chunk.fromB, doc.length))
+      : first.from;
+  return doc.lineAt(from).number;
+}
+
+/**
  * Text over other text, as one, read only: what was taken out shows above what came in, and long
- * stretches the same are folded away, as a phone has little room.
+ * stretches the same are folded away unless they are to show, as a phone has little room. Where a
+ * view scrolls it with others, made again with the same text, as to show those stretches, it
+ * keeps a line in sight where it was.
  */
 export function Compare({
   name,
@@ -389,10 +418,12 @@ export function Compare({
   modified,
   dark,
   fontSize,
+  unchanged = false,
   onZoom,
   controlsRef,
   onStats,
   onLanguage,
+  fit,
 }: CompareProps) {
   const host = useRef<HTMLDivElement>(null);
   useTextZoom(host, onZoom);
@@ -419,6 +450,11 @@ export function Compare({
   const path = file?.path;
   const revision = file?.revision;
   const text = 'text' in modified ? modified.text : undefined;
+  /**
+   * The line the comparison had in sight as it went, of the text it showed, and how far down what
+   * it drew the line started.
+   */
+  const seen = useRef<{ doc: string; line: number; top: number }>(undefined);
   useLayoutEffect(() => {
     const element = host.current;
     if (!element) return;
@@ -429,37 +465,93 @@ export function Compare({
       (path !== undefined ? store?.documents?.text(path, '\n')?.text : undefined) ??
       open?.text.replaceAll('\r\n', '\n') ??
       '';
-    const made = new EditorView({
-      parent: element,
-      state: EditorState.create({
-        doc,
-        extensions: [
-          lineNumbers(),
-          highlightSpecialChars(),
-          drawSelection(),
-          EditorView.lineWrapping,
-          EditorState.readOnly.of(true),
-          EditorView.editable.of(false),
-          frame(dark, fontSize),
-          highlighting(dark),
-          language.of([]),
-          comparison(original),
-        ],
-      }),
+    // Of other text, the line would be another.
+    const was = seen.current?.doc === doc ? seen.current : undefined;
+    seen.current = undefined;
+    let shown = true;
+    /** How far down what is drawn the line `line` starts. */
+    const top = (line: number) => made.lineBlockAt(made.state.doc.line(line).from).top;
+    /** The line to keep where it is, should this be made again: see {@link lineInSight}. */
+    let inSight = was?.line;
+    /**
+     * The line to keep where it was in a view that scrolls this with others, until its reader
+     * scrolls: the view is told how much further down what is drawn the line starts, as that
+     * comes to be known, the lines above it being only taken to be as tall as they are until drawn.
+     */
+    let pinned = was && { line: was.line, top: was.top };
+    const settle = () => {
+      if (!shown || !fit) return;
+      if (!pinned) {
+        const box = fit.scroller.getBoundingClientRect();
+        inSight = lineInSight(made, box.top + fit.top, box.bottom);
+        return;
+      }
+      const now = top(pinned.line);
+      const moved = now - pinned.top;
+      if (Math.abs(moved) < 1) return;
+      pinned.top = now;
+      fit.follow(moved, false);
+      // Asked where it is, the editor draws what the view now shows at once: left to hear of the
+      // view's scroll, it would draw that a frame late, and the view show blank meanwhile.
+      made.requestMeasure();
+      made.lineBlockAtHeight(now);
+    };
+    const state = EditorState.create({
+      doc,
+      extensions: [
+        lineNumbers(),
+        highlightSpecialChars(),
+        drawSelection(),
+        EditorView.lineWrapping,
+        EditorState.readOnly.of(true),
+        EditorView.editable.of(false),
+        frame(dark, fontSize),
+        highlighting(dark),
+        language.of([]),
+        comparison(original, unchanged),
+        EditorView.updateListener.of((update) => {
+          if (update.geometryChanged) queueMicrotask(settle);
+        }),
+      ],
     });
+    const made: EditorView = new EditorView({ parent: element, state });
     view.current = made;
     told.current?.(...lineCounts(made.state));
-    let shown = true;
+    // From its reader's scroll on, the view is where they have it.
+    const free = () => {
+      pinned = undefined;
+    };
+    const touches = ['touchstart', 'wheel', 'pointerdown', 'keydown'] as const;
+    for (const each of touches) fit?.scroller.addEventListener(each, free, { passive: true });
+    // The editor draws the lines in sight, and hears of a scroll of what it is in only a second
+    // after it is made: scrolled by a view before then, it would show blank where it was not.
+    const scrolled = () => {
+      made.requestMeasure();
+      settle();
+    };
+    fit?.scroller.addEventListener('scroll', scrolled, { passive: true });
     const description = describe(name, chosen);
     named.current?.(description?.name ?? PLAIN);
     void description?.load().then((support) => {
       if (shown) made.dispatch({ effects: language.reconfigure(support) });
     });
     return () => {
+      // Read from the editor, not the page, which is being drawn again as this goes.
+      if (inSight !== undefined) seen.current = { doc, line: inSight, top: top(inSight) };
       shown = false;
       view.current = undefined;
+      fit?.scroller.removeEventListener('scroll', scrolled);
+      for (const each of touches) fit?.scroller.removeEventListener(each, free);
       made.destroy();
     };
-  }, [store, path, revision, text, name, chosen, original, dark, fontSize]);
-  return <div ref={host} className="code-surface" data-surface="codemirror-diff" />;
+  }, [store, path, revision, text, name, chosen, original, dark, fontSize, unchanged, fit]);
+  return (
+    <div
+      ref={host}
+      className="code-surface"
+      data-surface="codemirror-diff"
+      // As tall as what it shows, where a view scrolls it with others.
+      data-fitted={fit ? '' : undefined}
+    />
+  );
 }

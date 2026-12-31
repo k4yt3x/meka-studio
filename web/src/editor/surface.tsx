@@ -43,6 +43,25 @@ export interface CompareControls {
   previous(): void;
 }
 
+/**
+ * A comparison that is one of several a view scrolls through: `scroller` is what scrolls them,
+ * and `top` how far under its top edge the comparison stays while its text passes, below what is
+ * held there. It is as tall as what it shows, and scrolls with the view, not within itself; until
+ * the two are compared it is `height` tall, and shows nothing.
+ */
+export interface Fit {
+  scroller: HTMLElement;
+  top: number;
+  height: number;
+  /**
+   * Told that the comparison moved its text up by `moved` pixels by itself: to keep the lines at
+   * its top where they are as those above them change, or, with `focused`, to bring its cursor
+   * into sight. The view scrolls as far if that is where its reader is; if it does not, the text
+   * is put back where the view has it.
+   */
+  follow(moved: number, focused: boolean): void;
+}
+
 /** What comparing text with other text takes: the other on the left, see {@link Compared}. */
 export interface CompareProps {
   /** The file's name, which says how the two are highlighted unless `language` does. */
@@ -57,6 +76,8 @@ export interface CompareProps {
   wrap: boolean;
   /** Whether the two show side by side where there is room, rather than as one column. */
   sideBySide: boolean;
+  /** Whether all their lines show; without it, long stretches the same fold away. */
+  unchanged?: boolean | undefined;
   onZoom: (step: -1 | 0 | 1) => void;
   onSave?: (() => void) | undefined;
   /** Given how to move through the changes, while it shows. */
@@ -67,6 +88,8 @@ export interface CompareProps {
   onLanguage?: ((name: string) => void) | undefined;
   /** As {@link SurfaceProps.onMention}, for the right where it is an open file: its lines. */
   onMention?: ((lines: LineTarget) => void) | undefined;
+  /** See {@link Fit}; without it the comparison fills what it is in. Held from when it is made. */
+  fit?: Fit | undefined;
 }
 
 // Each is loaded the first time a file opens: Monaco where there is a mouse, CodeMirror on a touch

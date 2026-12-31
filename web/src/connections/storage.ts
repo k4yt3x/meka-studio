@@ -159,6 +159,8 @@ export interface Settings {
   editorWordWrap: boolean;
   /** Whether a file compared shows side by side where there is room, rather than as one column. */
   compareSideBySide: boolean;
+  /** Whether All changes shows every line of a file, not only those changed and a few by them. */
+  unchangedLines: boolean;
   /** Whether Changes lists the files changed as a tree of their folders, rather than by name. */
   changesTree: boolean;
   showTurnContext: boolean;
@@ -290,6 +292,7 @@ const defaults = (): Settings => ({
   filesFontSize: FILES_FONT.default,
   editorWordWrap: false,
   compareSideBySide: true,
+  unchangedLines: false,
   changesTree: true,
   showTurnContext: false,
   foldSteps: true,
@@ -362,6 +365,7 @@ function normalizeSettings(value: unknown): Settings {
     filesFontSize: fontSizeWithin(value.filesFontSize, FILES_FONT),
     editorWordWrap: value.editorWordWrap === true,
     compareSideBySide: value.compareSideBySide !== false,
+    unchangedLines: value.unchangedLines === true,
     changesTree: value.changesTree !== false,
     showTurnContext: value.showTurnContext === true,
     foldSteps: value.foldSteps !== false,
@@ -547,6 +551,9 @@ export class BrowserStorage {
   }
   compareSideBySide(compareSideBySide: boolean) {
     this.save({ ...this.readSettings(), compareSideBySide });
+  }
+  unchangedLines(unchangedLines: boolean) {
+    this.save({ ...this.readSettings(), unchangedLines });
   }
   changesTree(changesTree: boolean) {
     this.save({ ...this.readSettings(), changesTree });

@@ -16,6 +16,10 @@ export interface Workspace {
   openChanges(path: string, repo: string, how?: Opening): void;
   /** Opens `file`, as a commit holds it, in the workbench, beside what the commit before held. */
   openCommitFile(file: CommitFile, how?: Pick<Opening, 'preview'>): void;
+  /** Shows, in the workbench, all that changed in the repository `repo` since its last commit. */
+  openAllChanges(repo: string): void;
+  /** Shows the file `path` among all the changes of `repo`, in the tab the workbench has of them. */
+  revealChange(path: string, repo: string): void;
   /** The session's working directory, or the folder chosen for a new one. */
   folder: string;
   /** Shows the file `path` in Files, chosen in its folder, without opening it. */

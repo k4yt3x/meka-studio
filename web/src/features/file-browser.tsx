@@ -647,7 +647,7 @@ export function FileBrowser({
             onToggleHidden={() => setHidden(!hidden)}
             onRefresh={refresh}
           />
-          {rootStatus && <Branch status={rootStatus} />}
+          {rootRepo !== undefined && rootStatus && <Branch status={rootStatus} repo={rootRepo} />}
         </div>
       )}
       <input

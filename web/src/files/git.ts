@@ -8,6 +8,8 @@ export type ChangeKind = Gateway['ChangeKind'];
 export const GIT_STATUS = '/api/git/status';
 /** Where a file is read as a commit holds it. */
 export const GIT_FILE = '/api/git/file';
+/** Where the lines a repository's changes add and remove are read, by its folder. */
+export const DIFF_STAT = '/api/git/diffstat';
 
 /** What git says of an entry, as the tree marks it. */
 export interface GitMark {

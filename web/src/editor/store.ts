@@ -81,9 +81,9 @@ export interface Language {
 
 /**
  * The tabs of one place, such as a session, in order: a file's by its path, a terminal's by
- * {@link terminalTab}, and a file as a commit holds it by {@link commitTab}. With them, the one
- * shown, every one by when it was last shown, how many are pinned, and the preview tab, if there
- * is one.
+ * {@link terminalTab}, a file as a commit holds it by {@link commitTab}, and all a repository's
+ * changes by {@link allChangesTab}. With them, the one shown, every one by when it was last shown,
+ * how many are pinned, and the preview tab, if there is one.
  */
 export interface Tabs {
   keys: readonly string[];
@@ -103,6 +103,7 @@ export interface Tabs {
 }
 
 const noTabs: Tabs = { keys: [], active: undefined, used: [], pinned: 0 };
+const noFolds: ReadonlySet<string> = new Set();
 
 /** Whether the tab `key` is one of the pinned tabs of `tabs`. */
 export function isPinned(tabs: Tabs, key: string) {
@@ -193,9 +194,29 @@ export function commitOf(key: string): CommitFile | undefined {
   };
 }
 
-/** The file the tab `key` is of, by its path: none for a terminal's, or a commit's. */
+const ALL_CHANGES = 'changes:';
+
+/**
+ * The tab of all that changed in the repository `repo` since its last commit; no file's path,
+ * which starts at a root, is like it.
+ */
+export function allChangesTab(repo: string) {
+  return ALL_CHANGES + repo;
+}
+
+/** The repository whose changes the tab `key` shows, all of them, if it is such a tab. */
+export function allChangesOf(key: string): string | undefined {
+  return key.startsWith(ALL_CHANGES) ? key.slice(ALL_CHANGES.length) : undefined;
+}
+
+/**
+ * The file the tab `key` is of, by its path: none for a terminal's, a commit's, or one of all a
+ * repository's changes.
+ */
 export function fileOf(key: string): string | undefined {
-  return key.startsWith(TERMINAL) || key.startsWith(COMMIT) ? undefined : key;
+  return key.startsWith(TERMINAL) || key.startsWith(COMMIT) || key.startsWith(ALL_CHANGES)
+    ? undefined
+    : key;
 }
 
 /** The line ending most of `text`'s lines end with. */
@@ -250,6 +271,13 @@ export class EditorStore {
   private rendered = new Set<string>();
   /** The language chosen for each file it was chosen for, by its id in the editor in use. */
   private languages = new Map<string, string>();
+  /** The file each tab of all a repository's changes is asked to show, until it does. */
+  private revealing = new Map<string, string>();
+  /** Where the reader of each tab of all a repository's changes is: the file, and how far into it. */
+  private reading = new Map<string, { path: string; offset: number }>();
+  private readers = new Set<() => void>();
+  /** The files whose changes each tab of all a repository's changes has folded away. */
+  private folds = new Map<string, ReadonlySet<string>>();
   documents: Documents | undefined;
 
   constructor(
@@ -305,7 +333,7 @@ export class EditorStore {
         ? true
         : terminalOf(key) !== undefined
           ? running.has(key)
-          : commitOf(key) !== undefined,
+          : commitOf(key) !== undefined || allChangesOf(key) !== undefined,
     );
     for (const key of back) {
       const view = running.get(key);
@@ -402,7 +430,7 @@ export class EditorStore {
     return [...tabs.used, ...tabs.keys].find((key) => terminalOf(key) !== undefined);
   }
 
-  /** The tab shown last in `place` that is not a terminal's: a file's, or a commit's. */
+  /** The tab shown last in `place` that is not a terminal's. */
   lastFile(place: string): string | undefined {
     return this.tabs(place).used.find((key) => terminalOf(key) === undefined);
   }
@@ -705,6 +733,95 @@ export class EditorStore {
     this.emit();
   }
 
+  /**
+   * Shows, in `place`, the tab of all that changed in the repository `repo` since its last
+   * commit, opening it after the tab shown if it has none.
+   */
+  openAllChanges(place: string, repo: string) {
+    this.insert(place, allChangesTab(repo));
+    this.emit();
+  }
+
+  /**
+   * Has the tab of all the changes of `repo` in `place` show the file `path`, absolute, and shows
+   * the tab; nothing where the place has no such tab.
+   */
+  revealChange(place: string, repo: string, path: string) {
+    const key = allChangesTab(repo);
+    if (!this.tabs(place).keys.includes(key)) return;
+    this.revealing.set(key, path);
+    this.show(place, key);
+  }
+
+  /** The file the tab `key`, of all a repository's changes, is asked to show; taken once. */
+  takeReveal(key: string): string | undefined {
+    const path = this.revealing.get(key);
+    this.revealing.delete(key);
+    return path;
+  }
+
+  /**
+   * Tells `listener` whenever a reader of all a repository's changes comes to another file, until
+   * the function returned is called. It is told apart from the rest, as it changes with a scroll.
+   */
+  subscribeReading = (listener: () => void) => {
+    this.readers.add(listener);
+    return () => {
+      this.readers.delete(listener);
+    };
+  };
+
+  /**
+   * Where the reader of the tab `key`, of all a repository's changes, is: the file, absolute, and
+   * how many pixels into its changes.
+   */
+  readingIn(key: string): { path: string; offset: number } | undefined {
+    return this.reading.get(key);
+  }
+
+  /**
+   * Notes where the reader of the tab `key`, of all a repository's changes, is, or with no file,
+   * that it has none. Only coming to another file is told.
+   */
+  read(key: string, path: string | undefined, offset = 0) {
+    const before = this.reading.get(key)?.path;
+    if (path === undefined) this.reading.delete(key);
+    else this.reading.set(key, { path, offset });
+    if (before !== path) for (const listener of this.readers) listener();
+  }
+
+  /** The files, absolute, whose changes the tab `key`, of all a repository's changes, folds away. */
+  foldedIn(key: string): ReadonlySet<string> {
+    return this.folds.get(key) ?? noFolds;
+  }
+
+  /**
+   * Folds the changes of the file `path` away in the tab `key`, of all a repository's changes, or
+   * with `folded` false, shows them again.
+   */
+  fold(key: string, path: string, folded: boolean) {
+    const before = this.foldedIn(key);
+    if (before.has(path) === folded) return;
+    const now = new Set(before);
+    if (folded) now.add(path);
+    else now.delete(path);
+    this.folds.set(key, now);
+    this.emit();
+  }
+
+  /**
+   * Folds the changes of the files `paths`, and of no other, away in the tab `key`, of all a
+   * repository's changes: of none, it shows them all again.
+   */
+  foldAll(key: string, paths: readonly string[]) {
+    const before = this.foldedIn(key);
+    const now = new Set(paths);
+    if (now.size === before.size && paths.every((path) => before.has(path))) return;
+    if (now.size) this.folds.set(key, now);
+    else this.folds.delete(key);
+    this.emit();
+  }
+
   /** Opens a tab for the terminal `view`, just started, in `place`, and shows it. */
   openTerminal(place: string, view: Gateway['TerminalView']) {
     this.shells.set(view.id, view);
@@ -786,6 +903,11 @@ export class EditorStore {
         this.ended.add(terminal);
         this.shells.delete(terminal);
         continue;
+      }
+      if (allChangesOf(key) !== undefined) {
+        this.revealing.delete(key);
+        this.folds.delete(key);
+        this.read(key, undefined);
       }
       if (fileOf(key) === undefined) continue;
       this.files.delete(key);
@@ -1058,6 +1180,10 @@ export class EditorStore {
     this.changes.clear();
     this.rendered.clear();
     this.languages.clear();
+    this.revealing.clear();
+    this.folds.clear();
+    this.reading.clear();
+    for (const listener of this.readers) listener();
     this.emit();
   }
 }

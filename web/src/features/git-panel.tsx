@@ -2,8 +2,8 @@ import { useEffect, useId, useRef, useState, type CSSProperties } from 'react';
 import { useInfiniteQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import {
   ChevronRight,
+  Diff,
   FileText,
-  FolderGit2,
   List,
   ListTree,
   RefreshCw,
@@ -19,36 +19,33 @@ import { useMediaQuery } from '../components/media-query';
 import { useDarkTheme } from '../components/theme';
 import { ago } from '../components/time';
 import { useWorkspace } from '../components/workspace';
-import { useEditorStore } from '../editor/use-editor';
+import { allChangesOf } from '../editor/store';
+import { useEditorStore, useReading } from '../editor/use-editor';
 import {
+  changeKey,
   changePath,
   changeRows,
   isFolderChange,
+  MAX_LISTED,
   pathspecsOf,
   stagedOf,
   type ChangeRow,
 } from '../files/changes-tree';
-import { GIT_STATUS, LETTERS, markWords } from '../files/git';
+import { DIFF_STAT, GIT_STATUS, LETTERS, markWords } from '../files/git';
 import { WriteQueue } from '../files/git-writes';
 import { fileIconName, folderIconName, iconUrl } from '../files/icons';
-import { basename, join, parent, within } from '../files/paths';
-import { useFolderWatches } from '../files/watch';
+import { basename, join } from '../files/paths';
 import { treeMeasures } from './file-tree-measures';
 import { Branch } from './git-branch';
-import { useGitRefresh } from './git-status';
+import { useDiffStat, useRepositoryFollowed } from './git-status';
 import { LineCounts } from './line-counts';
 
 type Change = Gateway['Change'];
 type FileStat = Gateway['FileStat'];
 
-const DIFF_STAT = '/api/git/diffstat';
 const HISTORY = '/api/git/history';
 const COMMIT = '/api/git/commit';
 
-/** The most rows listed; past them, how many more changes there are is said. */
-const MAX_LISTED = 1000;
-/** The most folders of changed files followed for changes, beside the repository's own. */
-const MAX_FOLLOWED = 16;
 /** The commit message's height at first and at least, about three lines. */
 const MESSAGE_HEIGHT = 88;
 
@@ -108,7 +105,7 @@ export function GitPanel({ place, start }: { place: string; start: string }) {
       ) : (
         <HistoryList repo={repo} head={shown.commit ?? undefined} />
       )}
-      {shown && view === 'changes' && <CommitBox status={shown} writes={writes} />}
+      {shown && view === 'changes' && <CommitBox repo={repo} status={shown} writes={writes} />}
     </div>
   );
 }
@@ -207,38 +204,26 @@ function ChangesList({
   const coarse = useMediaQuery('(pointer: coarse)');
   const { filesFontSize, changesTree } = useSettings();
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
-  const lines = useGateway<Gateway['DiffStat']>(DIFF_STAT, { repo });
-  // Counted again whenever the status is read again.
-  const counted = useRef(read);
-  const recount = lines.refetch;
-  useEffect(() => {
-    if (counted.current === read) return;
-    counted.current = read;
-    void recount();
-  }, [read, recount]);
+  const lines = useDiffStat(repo, read);
   const stats = new Map((lines.data?.files ?? []).map((file) => [file.path, file]));
   const changes = status.changes.filter((change) => change.kind !== 'ignored');
-  const refresh = useGitRefresh(place);
-  const gitDir = status.git_dir ?? undefined;
-  const followed = [
-    ...new Set([
-      repo,
-      ...(gitDir ? [gitDir] : []),
-      ...changes
-        .filter((change) => !isFolderChange(change) && change.kind !== 'deleted')
-        .map((change) => parent(join(repo, change.path)))
-        .slice(0, MAX_FOLLOWED),
-      ...store.folders(place).filter((folder) => within(folder, repo)),
-    ]),
-  ];
-  useFolderWatches(followed, () => refresh(repo));
+  useRepositoryFollowed(place, repo, status);
   const everything = stagedOf(changes);
   const total = (lines.data?.files ?? []).reduce<[number, number]>(
     (sum, file) => [sum[0] + (file.added ?? 0), sum[1] + (file.removed ?? 0)],
     [0, 0],
   );
   const active = store.tabs(place).active;
-  const shown = active !== undefined && store.changesOf(active) !== undefined ? active : undefined;
+  // With all the repository's changes in front, the list is that view's contents: a file chosen
+  // shows there, and the one marked is the one being read there.
+  const all = active !== undefined && allChangesOf(active) === repo ? active : undefined;
+  const reading = useReading(all);
+  const shown =
+    all !== undefined
+      ? reading
+      : active !== undefined && store.changesOf(active) !== undefined
+        ? active
+        : undefined;
   const rows = changeRows(changes, { tree: changesTree, closed });
   const listed = rows.slice(0, MAX_LISTED);
   const toggle = (path: string) =>
@@ -250,14 +235,25 @@ function ChangesList({
   return (
     <>
       <div className="file-toolbar" role="toolbar" aria-label="Changes">
-        <span className="changes-repo" title={repo}>
-          <FolderGit2 size={14} aria-hidden="true" />
-          <span>{basename(repo)}</span>
-        </span>
         {changes.length > 0 && lines.data && !lines.data.too_many && (
-          <LineCounts added={total[0]} removed={total[1]} />
+          <span className="changes-total">
+            <LineCounts added={total[0]} removed={total[1]} />
+          </span>
         )}
         <span className="file-toolbar-gap" />
+        {changes.length > 0 && (
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label="All changes"
+            title="All changes"
+            onClick={() =>
+              workspace ? workspace.openAllChanges(repo) : store.openAllChanges(place, repo)
+            }
+          >
+            <Diff size={16} />
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="icon"
@@ -304,7 +300,8 @@ function ChangesList({
           {listed.map((row) =>
             row.kind === 'folder' ? (
               <FolderRow
-                key={`folder:${row.path}`}
+                // Two slashes, which no path has, tell a folder's row from any change's.
+                key={`//${row.path}`}
                 row={row}
                 open={!closed.has(row.path)}
                 dark={dark}
@@ -313,19 +310,23 @@ function ChangesList({
               />
             ) : (
               <ChangeEntry
-                // A file deleted from git but left on disk is told twice: deleted, and new.
-                key={`${row.change.kind}:${row.change.path}`}
+                key={changeKey(row.change)}
                 row={row}
                 flat={!changesTree}
                 repo={repo}
                 stat={stats.get(changePath(row.change))}
                 dark={dark}
                 current={join(repo, changePath(row.change)) === shown}
+                followed={all !== undefined}
                 onStage={(staged) => writes.stage([row.change], staged)}
                 onCompare={(path, how) =>
-                  workspace
-                    ? workspace.openChanges(path, repo, how)
-                    : store.openChanges(place, path, repo, how)
+                  all !== undefined
+                    ? workspace
+                      ? workspace.revealChange(path, repo)
+                      : store.revealChange(place, repo, path)
+                    : workspace
+                      ? workspace.openChanges(path, repo, how)
+                      : store.openChanges(place, path, repo, how)
                 }
                 onOpen={(path) =>
                   workspace
@@ -424,6 +425,7 @@ function ChangeEntry({
   stat,
   dark,
   current,
+  followed,
   onStage,
   onCompare,
   onOpen,
@@ -434,10 +436,15 @@ function ChangeEntry({
   repo: string;
   stat: FileStat | undefined;
   dark: boolean;
-  /** Whether the editor shows it beside the last commit. */
+  /** Whether the workbench shows it beside the last commit, or its reader of all changes is at it. */
   current: boolean;
+  /** Whether it is kept in sight while `current`, which then moves as all the changes are read. */
+  followed: boolean;
   onStage: (staged: boolean) => void;
-  /** Opens the file at `path` beside the last commit: to look at, with `preview`, or to keep. */
+  /**
+   * Shows the file at `path` beside the last commit: in a tab to look at, with `preview`, or to
+   * keep; or among all the changes, where those are in front.
+   */
   onCompare: (path: string, how: { preview: boolean }) => void;
   onOpen: (path: string) => void;
   onShow: (path: string) => void;
@@ -446,8 +453,13 @@ function ChangeEntry({
   const folder = isFolderChange(change);
   const path = join(repo, changePath(change));
   const words = markWords({ kind: change.kind, own: true }, folder);
+  const item = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (current && followed) item.current?.scrollIntoView({ block: 'nearest' });
+  }, [current, followed]);
   return (
     <li
+      ref={item}
       className="file-tree-row changes-row"
       style={{ '--depth': row.depth } as CSSProperties}
       data-git={change.kind}
@@ -507,7 +519,15 @@ function ChangeEntry({
  * is, or with nothing staged, every change to a file git already tracks, as `git commit -a`
  * does. Ctrl+Enter commits.
  */
-function CommitBox({ status, writes }: { status: Gateway['GitStatus']; writes: GitWrites }) {
+function CommitBox({
+  repo,
+  status,
+  writes,
+}: {
+  repo: string;
+  status: Gateway['GitStatus'];
+  writes: GitWrites;
+}) {
   const action = useAction();
   const [message, setMessage] = useState('');
   const changes = status.changes.filter((change) => change.kind !== 'ignored');
@@ -563,7 +583,7 @@ function CommitBox({ status, writes }: { status: Gateway['GitStatus']; writes: G
       />
       <ErrorNotice error={action.error} onDismiss={action.reset} />
       <div className="changes-commit-bar">
-        <Branch status={status} />
+        <Branch status={status} repo={repo} />
         <Button
           size="sm"
           disabled={!can}
