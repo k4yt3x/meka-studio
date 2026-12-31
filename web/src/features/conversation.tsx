@@ -1909,18 +1909,11 @@ function ContentBlock({
     case 'harness_note':
       return <p className="muted small">{block.note}</p>;
     case 'reply_note':
-      return <p className="muted small">{block.text}</p>;
-    case 'reply_stop':
+      return <p className="reply-note muted small">{block.text}</p>;
+    case 'reply_explanation':
       return (
         <TurnNotice level="warning">
-          {block.label}
-          {block.explanation ? (
-            <>
-              : <MarkdownLine text={block.explanation} />
-            </>
-          ) : (
-            '.'
-          )}
+          <MarkdownLine text={block.explanation} />
         </TurnNotice>
       );
     case 'nudge':

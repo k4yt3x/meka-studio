@@ -18,17 +18,20 @@ const SOURCES: Record<string, string> = {
   compaction: 'Compaction',
 };
 
-/** Why a reply stopped, when not at its end or to have its calls run: Meka's `stop_words`. */
+/**
+ * How a reply stopped that ended neither as an answer nor to have its calls run, in the words the
+ * row that closes its turn and the line of a reply inside it both say: Meka's `stop_words`.
+ */
 const STOPS: Record<string, string> = {
-  max_tokens: 'Output limit reached',
-  context_window: 'Context window reached',
-  refusal: 'The model refused',
-  content_filter: 'Content filter',
-  unknown: 'Unrecognized reason',
+  max_tokens: 'hit the output limit',
+  context_window: 'hit the context window',
+  refusal: 'declined by the model',
+  content_filter: 'stopped by a content filter',
+  unknown: 'stopped for an unrecognized reason',
 };
 
-/** Why a reply, or the turn it ended, stopped; none for an answer or a round of calls. */
-export function stopLabel(reason: string | null | undefined) {
+/** How a reply, or the turn it ended, stopped short; none for an answer or a round of calls. */
+export function stopWords(reason: string | null | undefined) {
   return reason && Object.hasOwn(STOPS, reason) ? STOPS[reason] : undefined;
 }
 
@@ -95,7 +98,9 @@ function elapsed(turn: TurnRecord) {
 
 /**
  * The row that closes an ended turn, as Meka's terminal writes it: how it ended, when, and after how
- * long, such as `Finished at 10:36 after 9m 36s`. None for a turn that has not ended.
+ * long, such as `Finished at 10:36 after 9m 36s`. A turn whose last reply stopped short says how
+ * in place of that it finished, such as `Hit the output limit at 10:36 after 9m 36s`, since its
+ * last answer would otherwise read as complete. None for a turn that has not ended.
  */
 export function turnSummary(turn: TurnRecord, now = new Date()): string | undefined {
   if (!turn.status || !turn.ended_at) return;
@@ -103,8 +108,9 @@ export function turnSummary(turn: TurnRecord, now = new Date()): string | undefi
   if (Number.isNaN(ended.getTime())) return;
   const when = formatWhen(ended, now);
   const ran = elapsed(turn);
+  const stopped = turn.status === 'succeeded' ? stopWords(turn.stop_reason) : undefined;
   return [
-    ENDINGS[turn.status] ?? 'Ended',
+    stopped ? stopped[0]!.toUpperCase() + stopped.slice(1) : (ENDINGS[turn.status] ?? 'Ended'),
     when,
     ran === undefined ? '' : `after ${formatElapsed(ran)}`,
   ]
@@ -138,7 +144,6 @@ export function turnDetails(turn: TurnRecord, now = new Date()) {
   }
   if (turn.source !== 'client') add('Started by', SOURCES[turn.source] ?? turn.source);
   if (turn.profile) add('Fallback profile', turn.profile);
-  add('Stopped', stopLabel(turn.stop_reason));
   if (turn.status === 'canceled') add('Reason', turn.reason);
   if (turn.status === 'failed') add('Error', turn.error?.detail);
   return rows;

@@ -5569,6 +5569,12 @@ button.attachment-thumbnail:enabled {
 .turn-notice[data-level='error'] {
   color: var(--danger);
 }
+/* A line said of a reply, with the room and the line height of a notice inside a turn, so the two
+   read as lines of one kind where they stand together. */
+.reply-note {
+  margin: 8px 0;
+  line-height: 1.5;
+}
 .turn-actions {
   display: flex;
   justify-content: flex-end;

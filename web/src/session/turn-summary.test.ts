@@ -48,6 +48,22 @@ it('says how and when a turn ended, and after how long', () => {
   expect(turnSummary(turn(), new Date(2026, 9, 24, 9, 0))).toMatch(/^Finished on .+ at .+ after/);
 });
 
+it('says how a turn’s last reply stopped short in place of that it finished, in Meka’s words', () => {
+  const ended = (overrides: Partial<Schema['TurnRecord']>) =>
+    turnSummary(turn(overrides), now)?.replace(/ at .*/, '');
+  expect(ended({ stop_reason: 'max_tokens' })).toBe('Hit the output limit');
+  expect(ended({ stop_reason: 'context_window' })).toBe('Hit the context window');
+  expect(ended({ stop_reason: 'refusal' })).toBe('Declined by the model');
+  expect(ended({ stop_reason: 'content_filter' })).toBe('Stopped by a content filter');
+  expect(ended({ stop_reason: 'unknown' })).toBe('Stopped for an unrecognized reason');
+  // A reply that stopped for calls and made none ended the turn as an answer does.
+  expect(ended({ stop_reason: 'tool_use' })).toBe('Finished');
+  expect(ended({ stop_reason: null })).toBe('Finished');
+  // A turn that failed or was interrupted says that, whatever its last reply did.
+  expect(ended({ status: 'failed', stop_reason: 'refusal' })).toBe('Failed');
+  expect(ended({ status: 'canceled', stop_reason: 'max_tokens' })).toBe('Interrupted');
+});
+
 it('says nothing of a turn that has not ended', () => {
   expect(turnSummary(turn({ ended_at: null, status: null }), now)).toBeUndefined();
 });
@@ -61,7 +77,6 @@ it('details what a turn spent, and what was unusual about it', () => {
     Cached: '95% (950.0k)',
     'Cache written': '48.0k',
   });
-  expect(rows).not.toHaveProperty('Stopped');
   expect(rows).not.toHaveProperty('Started by');
   const unusual = Object.fromEntries(
     turnDetails(
@@ -86,16 +101,4 @@ it('details what a turn spent, and what was unusual about it', () => {
     Error: 'The provider is unavailable.',
   });
   expect(unusual).not.toHaveProperty('Tokens in');
-});
-
-it('says why a turn stopped short, in its words for each of Meka’s stops', () => {
-  const stopped = (stop_reason: string) =>
-    turnDetails(turn({ stop_reason }), now).find((row) => row.label === 'Stopped')?.value;
-  expect(stopped('max_tokens')).toBe('Output limit reached');
-  expect(stopped('context_window')).toBe('Context window reached');
-  expect(stopped('refusal')).toBe('The model refused');
-  expect(stopped('content_filter')).toBe('Content filter');
-  expect(stopped('unknown')).toBe('Unrecognized reason');
-  // A reply that stopped for calls and made none ended the turn as an answer does.
-  expect(stopped('tool_use')).toBeUndefined();
 });

@@ -988,41 +988,48 @@ it('shows what Meka wrote apart, a refusal as the model’s words, and nothing i
     { type: 'refusal', text: 'I can’t help with that.' },
     { type: 'unrecognized', parts: [{ kind: 'later' }] },
   );
-  expect(drawn(refused)).toEqual([
-    { type: 'refusal', text: 'I can’t help with that.' },
-    { type: 'reply_stop', label: 'The model refused' },
-  ]);
+  expect(drawn(refused)).toEqual([{ type: 'refusal', text: 'I can’t help with that.' }]);
   expect(messageText([refused])).toBe('I can’t help with that.');
   expect(drawn(message('user', { type: 'summary', text: 'Earlier.' }))).toEqual([]);
 });
 
-it('says how a reply left unfinished stopped, or that one answered nothing, unless it was cut', () => {
+it('says what a provider said of a stop, how a reply that made calls stopped, or that one answered nothing', () => {
   const noAnswer = { type: 'reply_note', text: 'The model returned no answer.' };
+  const stopped = (words: string) => ({ type: 'reply_note', text: `Reply ${words}.` });
   expect(drawn(reply({ stop: { reason: 'end_turn' } }))).toEqual([noAnswer]);
   // Reasoning is no answer.
   expect(drawn(reply(undefined, thinking('Hmm.')))).toEqual([thinking('Hmm.'), noAnswer]);
-  // Whatever the reply holds: calls, which still run, words, or nothing, where how it stopped
-  // says why.
-  const limit = { type: 'reply_stop', label: 'Output limit reached' };
-  expect(drawn(reply({ stop: { reason: 'max_tokens' } }, call('a')))).toEqual([call('a'), limit]);
-  expect(drawn(reply({ stop: { reason: 'max_tokens' } }, ...texts('Half an'))).at(-1)).toEqual(
-    limit,
+  // A reply that made calls and stopped short says how after them, in Meka's words for each stop:
+  // the calls run and the turn goes on, so the row that closes the turn does not say it.
+  const after = (reason: string) => drawn(reply({ stop: { reason } }, call('a'))).slice(1);
+  expect(after('max_tokens')).toEqual([stopped('hit the output limit')]);
+  expect(after('context_window')).toEqual([stopped('hit the context window')]);
+  expect(after('refusal')).toEqual([stopped('declined by the model')]);
+  expect(after('content_filter')).toEqual([stopped('stopped by a content filter')]);
+  expect(after('unknown')).toEqual([stopped('stopped for an unrecognized reason')]);
+  // One that made none ended its turn, whose closing row says how: its words stand alone, and one
+  // with none answered nothing.
+  expect(drawn(reply({ stop: { reason: 'max_tokens' } }, ...texts('Half an')))).toEqual(
+    texts('Half an'),
   );
-  expect(drawn(reply({ stop: { reason: 'content_filter' } }))).toEqual([
-    { type: 'reply_stop', label: 'Content filter' },
-  ]);
-  // With what the provider said of the stop, in its words.
+  expect(drawn(reply({ stop: { reason: 'content_filter' } }))).toEqual([noAnswer]);
+  // What the provider said of the stop, in its words alone, which say why a reply that answered
+  // nothing did.
   const flagged = { reason: 'refusal', word: 'refusal', explanation: 'Safeguards flagged this.' };
-  const refused = {
-    type: 'reply_stop',
-    label: 'The model refused',
-    explanation: flagged.explanation,
-  };
-  expect(drawn(reply({ stop: flagged }))).toEqual([refused]);
+  const said = { type: 'reply_explanation', explanation: flagged.explanation };
+  expect(drawn(reply({ stop: flagged }))).toEqual([said]);
   expect(drawn(reply({ stop: flagged }, ...texts('I can’t.')))).toEqual([
     ...texts('I can’t.'),
-    refused,
+    said,
   ]);
+  // Of a reply that made calls, both, each a line of its own.
+  const both = shownItems(groupToolResults([reply({ stop: flagged }, call('a'))]).messages, false);
+  expect(both.map(({ block }) => block)).toEqual([
+    call('a'),
+    said,
+    stopped('declined by the model'),
+  ]);
+  expect(new Set(both.map(({ index }) => index)).size).toBe(3);
   // Meka hands an explanation whatever the stop; of an answer or a round of calls none is said.
   const fine = { explanation: 'Finished normally.' };
   expect(drawn(reply({ stop: { reason: 'end_turn', ...fine } }, ...texts('Done.')))).toEqual(

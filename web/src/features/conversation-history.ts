@@ -7,7 +7,7 @@ import {
 } from '../session/controller';
 import { savedCalls, type ConversationMessage } from '../session/history';
 import type { SessionNotice } from '../session/notices';
-import { stopLabel } from '../session/turn-summary';
+import { stopWords } from '../session/turn-summary';
 import { formatSize } from '../files/paths';
 
 type ConversationBlock = Schema['ContentBlockView'];
@@ -65,16 +65,15 @@ export interface ReplyNote {
   text: string;
 }
 /**
- * How a reply stopped that ended neither as an answer nor to have its calls run, and what its
- * provider said of that for a person to read, in the provider's own words.
+ * What a reply's provider said, for a person to read and in its own words, of a stop that left the
+ * reply unfinished, ended neither as an answer nor to have its calls run.
  */
-export interface ReplyStop {
-  type: 'reply_stop';
-  label: string;
-  explanation?: string;
+export interface ReplyExplanation {
+  type: 'reply_explanation';
+  explanation: string;
 }
-/** A block the conversation draws: a saved one, or the line said of the reply before it. */
-export type ShownBlock = Schema['ContentBlockView'] | ReplyNote | ReplyStop;
+/** A block the conversation draws: a saved one, or a line said of the reply before it. */
+export type ShownBlock = Schema['ContentBlockView'] | ReplyNote | ReplyExplanation;
 
 /** A thinking block's words, its parts a blank line apart, as Meka's `reasoning_text` joins them. */
 export function reasoningText(parts: readonly Schema['ReasoningPartView'][]) {
@@ -142,31 +141,31 @@ function drawn(
 }
 
 /**
- * The line said after a reply: how one stopped that ended neither as an answer nor to have its
- * calls run, with what its provider said of that, or that one answered nothing, with no words and
- * no call. Meka hands a stop's explanation whatever the stop, and its screen says one only of a
- * reply left unfinished, as here. A reply cut short did not end, and its turn's end says what cut
- * it.
+ * The lines said after a reply, as Meka's screen says them. What its provider said of a stop that
+ * left it unfinished: Meka hands a stop's explanation whatever the stop, and its screen says one
+ * only of a reply that ended neither as an answer nor to have its calls run, as here. That one
+ * answered nothing, with no words and no call, where no explanation says why. And how one that
+ * made calls stopped, since its calls ran and the turn went on, so the row that closes the turn,
+ * which says how the last reply stopped, does not say it. A reply cut short did not end, and its
+ * turn's end says what cut it.
  */
-function replyNote(message: ConversationMessage): ReplyNote | ReplyStop | undefined {
-  if (message.role !== 'assistant' || message.reply?.cut) return;
+function replyLines(message: ConversationMessage): (ReplyNote | ReplyExplanation)[] {
+  if (message.role !== 'assistant' || message.reply?.cut) return [];
   const stop = message.reply?.stop;
-  const label = stopLabel(stop?.reason);
-  if (label)
-    return {
-      type: 'reply_stop',
-      label,
-      ...(stop?.explanation ? { explanation: stop.explanation } : {}),
-    };
+  const stopped = stopWords(stop?.reason);
+  const explanation = stopped ? stop?.explanation : undefined;
   const calls = message.content.some((block) => block.type === 'tool_use');
-  return !calls && !message.content.some(saysWords)
-    ? { type: 'reply_note', text: 'The model returned no answer.' }
-    : undefined;
+  const lines: (ReplyNote | ReplyExplanation)[] = [];
+  if (explanation) lines.push({ type: 'reply_explanation', explanation });
+  else if (!calls && !message.content.some(saysWords))
+    lines.push({ type: 'reply_note', text: 'The model returned no answer.' });
+  if (stopped && calls) lines.push({ type: 'reply_note', text: `Reply ${stopped}.` });
+  return lines;
 }
 
 /**
  * What a group draws, each block by where it sits among its message's: the blocks that show
- * anything, and the line said of a reply after it.
+ * anything, and the lines said of a reply after it.
  */
 export function shownItems(group: readonly HistoryMessage[], showTurnContext: boolean) {
   return group.flatMap(({ message, blocks, index: messageIndex }) => {
@@ -175,8 +174,12 @@ export function shownItems(group: readonly HistoryMessage[], showTurnContext: bo
         ? [{ block: block as ShownBlock, index, messageIndex }]
         : [],
     );
-    const note = replyNote(message);
-    return note ? [...items, { block: note, index: message.content.length, messageIndex }] : items;
+    const lines = replyLines(message).map((block, at) => ({
+      block: block as ShownBlock,
+      index: message.content.length + at,
+      messageIndex,
+    }));
+    return [...items, ...lines];
   });
 }
 

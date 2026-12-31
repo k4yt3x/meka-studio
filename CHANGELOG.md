@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A turn's summary says how its last reply stopped, such as Stopped by a content filter at 10:36.
+- Under a stopped reply, the provider's reason shows alone, with no label before it.
+- A reply stopped short whose calls still ran says how it stopped after them.
+- A turn's details no longer say how it stopped, which its summary says.
+
 ## [0.55.0] - 2026-12-31
 
 ### Added
