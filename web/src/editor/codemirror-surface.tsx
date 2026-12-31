@@ -20,15 +20,10 @@ import {
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search';
 import { languages } from '@codemirror/language-data';
-import {
-  getChunks,
-  getOriginalDoc,
-  goToNextChunk,
-  goToPreviousChunk,
-  unifiedMergeView,
-} from '@codemirror/merge';
+import { goToNextChunk, goToPreviousChunk } from '@codemirror/merge';
 import { tags } from '@lezer/highlight';
 import { useTextZoom } from '../components/text-zoom';
+import { comparison, lineCounts } from './codemirror-compare';
 import type { EditorStore, OpenFile } from './store';
 import type { CompareProps, SurfaceProps } from './surface';
 
@@ -448,11 +443,7 @@ export function Compare({
           frame(dark, fontSize),
           highlighting(dark),
           language.of([]),
-          unifiedMergeView({
-            original: original.replaceAll('\r\n', '\n'),
-            mergeControls: false,
-            collapseUnchanged: {},
-          }),
+          comparison(original),
         ],
       }),
     });
@@ -471,18 +462,4 @@ export function Compare({
     };
   }, [store, path, revision, text, name, chosen, original, dark, fontSize]);
   return <div ref={host} className="code-surface" data-surface="codemirror-diff" />;
-}
-
-/** How many lines the document of `state`, a unified merge view's, adds and removes. */
-function lineCounts(state: EditorState): [number, number] {
-  const before = getOriginalDoc(state);
-  const lines = (doc: Text, from: number, to: number) =>
-    to > from ? doc.lineAt(Math.min(to - 1, doc.length)).number - doc.lineAt(from).number + 1 : 0;
-  let added = 0;
-  let removed = 0;
-  for (const chunk of getChunks(state)?.chunks ?? []) {
-    added += lines(state.doc, chunk.fromB, chunk.toB);
-    removed += lines(before, chunk.fromA, chunk.toA);
-  }
-  return [added, removed];
 }

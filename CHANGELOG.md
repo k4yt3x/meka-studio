@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A relative link in a skill, a memory or the instructions no longer opens a Meka Studio address.
 - Notes, times and a tool's state in the conversation follow its font size, as its words do.
 - Thinking you were reading scrolled up no longer folds under you as its turn ends.
+- On a touch screen, comparing a long file changed in several places shows only what changed.
 
 ### Security
 
