@@ -279,6 +279,17 @@ export interface Draft {
   updated: number;
   clearedRevision?: string;
 }
+/** How many drafts the browser keeps, the most recent. */
+const DRAFT_LIMIT = 20;
+/**
+ * How many characters of text the drafts kept have together. The browser's store is one for all
+ * that is kept here, and this leaves most of it to the rest.
+ */
+const DRAFT_BUDGET = 2_000_000;
+/** Whether the browser keeps a draft of `text`: a longer one lasts only while the page is open. */
+export function keepsDraft(text: string) {
+  return text.length <= DRAFT_BUDGET;
+}
 const defaults = (): Settings => ({
   version: 1,
   theme: 'system',
@@ -380,8 +391,13 @@ function normalizeSettings(value: unknown): Settings {
     layout: normalizeLayout(object(value.layout) ? value.layout : {}),
   };
 }
+function draftKey(connectionId: string, sessionId: string) {
+  return PREFIX + 'draft:' + connectionId + ':' + sessionId;
+}
 export class BrowserStorage {
   private memory = new Map<string, string>();
+  /** The drafts too long to keep, by their key, which last while the page is open. */
+  private held = new Map<string, Draft>();
   private listeners = new Set<() => void>();
   private seenCache = new Map<string, { raw: string | null; value: SeenSessions }>();
   private foldedCache = new Map<string, { raw: string | null; value: readonly string[] }>();
@@ -418,6 +434,8 @@ export class BrowserStorage {
       if (value === null) this.local.removeItem(key);
       else this.local.setItem(key, value);
       this.memory.delete(key);
+      // Whatever the browser refused has since been stored or removed: nothing is left to lose.
+      if (!this.memory.size) this.warn('');
     } catch {
       this.warn('Could not save browser settings. Changes may be lost on reload.');
     }
@@ -488,6 +506,7 @@ export class BrowserStorage {
         key === EDITOR_VIEWS
       )
         this.write(key, null);
+    this.held.clear();
     this.seenCache.clear();
     this.foldedCache.clear();
   }
@@ -654,8 +673,9 @@ export class BrowserStorage {
     const value = parse(this.read(PREFIX + 'draft-index'));
     return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
   }
-  draft(connectionId: string, sessionId: string): Draft | undefined {
-    const value = parse(this.read(PREFIX + 'draft:' + connectionId + ':' + sessionId));
+  /** The draft the store has under `key`. */
+  private storedDraft(key: string): Draft | undefined {
+    const value = parse(this.read(key));
     return object(value) &&
       typeof value.text === 'string' &&
       typeof value.revision === 'string' &&
@@ -669,6 +689,13 @@ export class BrowserStorage {
             : {}),
         }
       : undefined;
+  }
+  draft(connectionId: string, sessionId: string): Draft | undefined {
+    const key = draftKey(connectionId, sessionId);
+    const stored = this.storedDraft(key);
+    const held = this.held.get(key);
+    // The store has a held draft's revision without its text, until another tab writes its own.
+    return held && held.revision === stored?.revision ? held : stored;
   }
   saveDraft(
     connectionId: string,
@@ -690,21 +717,35 @@ export class BrowserStorage {
     if (current?.text === text) return current;
     if (!current && !text) return { text, revision: '', updated: Date.now() };
     if (current && current.revision !== expectedRevision && current.text !== text) return undefined;
-    if (text.length > 50000) {
-      this.warn('This draft is too large to save locally. Keep this page open until it is sent.');
-      return undefined;
-    }
-    const key = PREFIX + 'draft:' + connectionId + ':' + sessionId;
+    const key = draftKey(connectionId, sessionId);
     const draft: Draft = {
       text,
       revision: createId(),
       updated: Date.now(),
       ...(clearedRevision ? { clearedRevision } : {}),
     };
-    this.write(key, JSON.stringify(draft));
-    const index = [key, ...this.draftIndex().filter((k) => k !== key)];
-    for (const stale of index.slice(20)) this.write(stale, null);
-    this.write(PREFIX + 'draft-index', JSON.stringify(index.slice(0, 20)));
+    // Of a draft too long to keep the store gets no text: a reload then brings back nothing
+    // rather than what was written before it, and other tabs see it change as they do any draft.
+    const fits = keepsDraft(text);
+    if (fits) this.held.delete(key);
+    else this.held.set(key, draft);
+    this.write(key, JSON.stringify(fits ? draft : { ...draft, text: '' }));
+    // The most recent stay, as many as the count and the text they have together allow.
+    const kept: string[] = [];
+    let room = DRAFT_BUDGET;
+    let full = false;
+    for (const each of [key, ...this.draftIndex().filter((k) => k !== key)]) {
+      const size = this.storedDraft(each)?.text.length ?? 0;
+      full ||= kept.length >= DRAFT_LIMIT || size > room;
+      if (full) {
+        this.write(each, null);
+        this.held.delete(each);
+      } else {
+        kept.push(each);
+        room -= size;
+      }
+    }
+    this.write(PREFIX + 'draft-index', JSON.stringify(kept));
     this.emit();
     return draft;
   }

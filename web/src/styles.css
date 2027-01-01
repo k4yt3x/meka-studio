@@ -1577,6 +1577,13 @@ pre.bounded {
   font-size: 0.75rem;
   z-index: 90;
 }
+/* In the app it is a row of its own under the workspace, so that nothing lies behind it. The frame
+   keeps the screen's edges clear. */
+.app-frame > .storage-warning {
+  position: static;
+  flex: none;
+  padding: 9px 18px;
+}
 .dialog-overlay {
   position: fixed;
   inset: 0;

@@ -72,14 +72,14 @@ The desktop app, Meka Studio Desktop, on Tauri 2, runs the server's library in i
 
 The interface reaches Meka at `/meka/` on its own origin with the session cookie; it holds no Meka token. Authenticated requests reject redirects. A 401 from either API signs the page out, saying why on the sign-in page. Images and exports use the API client and managed object URLs; SSE uses fetch.
 
-| Data                                                                        | Storage                                                    |
-| --------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| Sessions, resources, permissions, tasks, schedules                          | Meka's store                                               |
-| The user, passkeys, sign-ins, push subscriptions                            | Meka Studio's database                                     |
-| Notification and context preferences                                        | Meka Studio's database, mirrored in versioned localStorage |
-| Theme, conversation and terminal appearance, panels, Data saver, read marks | Versioned localStorage                                     |
-| Text drafts                                                                 | Session-scoped localStorage, up to 20 of 50,000 characters |
-| Attachments, sending options, live previews, query results                  | Memory                                                     |
+| Data                                                                        | Storage                                                                                             |
+| --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Sessions, resources, permissions, tasks, schedules                          | Meka's store                                                                                        |
+| The user, passkeys, sign-ins, push subscriptions                            | Meka Studio's database                                                                              |
+| Notification and context preferences                                        | Meka Studio's database, mirrored in versioned localStorage                                          |
+| Theme, conversation and terminal appearance, panels, Data saver, read marks | Versioned localStorage                                                                              |
+| Text drafts                                                                 | Session-scoped localStorage, the 20 most recent within 2,000,000 characters; a longer one in memory |
+| Attachments, sending options, live previews, query results                  | Memory                                                                                              |
 
 Signing in reads the shared preferences and applies them over this browser's; a change to them is saved for every device 800 ms after it settles. Appearance, layout and Data saver stay with the browser, since screens differ.
 
@@ -107,7 +107,7 @@ Images, skill activation, and explicit direct-turn retention require an idle ses
 
 Retries of a queued message or a turn preserve their original body and idempotency key. Management mutations are never retried automatically. Lost responses, HTTP timeouts, and server/gateway errors have uncertain outcomes and are reconciled through reads where possible. Read retries and stream reconnects honor server retry timing.
 
-Pending settings and deletion remain controller state through navigation and feed replacement. New sends wait for acknowledgment. Retired controllers cannot reopen feeds, and stale completions cannot publish into replacement entries. Session dialogs close when navigation changes their target. Acknowledgments clear submitted drafts while preserving subsequent edits; conflicting edits from other tabs are surfaced.
+Pending settings and deletion remain controller state through navigation and feed replacement. New sends wait for acknowledgment. Retired controllers cannot reopen feeds, and stale completions cannot publish into replacement entries. Session dialogs close when navigation changes their target. Acknowledgments clear submitted drafts while preserving subsequent edits; conflicting edits from other tabs are surfaced. A draft too long to keep stays in the page, and the store gets its revision with no text: a reload and other tabs see an empty draft, and another tab's text is asked about before it replaces the long one.
 
 ## Turn notifications
 

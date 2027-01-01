@@ -1,8 +1,11 @@
 import { useEffect, useState, useSyncExternalStore, type SetStateAction } from 'react';
-import type { BrowserStorage, Draft } from '../connections/storage';
+import { keepsDraft, type BrowserStorage, type Draft } from '../connections/storage';
 
 /** How long typing pauses before the draft is saved. */
 const SAVE_DELAY_MS = 400;
+/** What is said beside a message too long for the browser to keep as a draft. */
+export const DRAFT_TOO_LONG =
+  'This draft is too long for this browser to keep. Leave the page open until it is sent.';
 
 /**
  * A message being written, kept in this browser as it is typed. Only what shows its text follows
@@ -35,6 +38,8 @@ export class TextDraft {
   };
   getText = () => this.text;
   getConflict = () => this.conflict;
+  /** Whether the text is too long for the browser to keep, and so lasts while the page is open. */
+  getTooLong = () => !keepsDraft(this.text);
 
   private notify() {
     for (const listener of this.listeners) listener();
@@ -119,7 +124,11 @@ export class TextDraft {
     const stop = this.storage.subscribe(() => {
       const draft = this.storage.draft(this.connectionId, this.sessionId);
       if (!draft || draft.revision === this.revision) return;
-      if (draft.text === this.text || this.text === this.savedText) {
+      const acknowledged = draft.text === '' && draft.clearedRevision === this.revision;
+      // A text too long to keep is only here, so another tab's would replace it for good: that is
+      // asked about, as a change to one's own is.
+      const replaceable = this.text === this.savedText && (acknowledged || keepsDraft(this.text));
+      if (draft.text === this.text || replaceable) {
         this.revision = draft.revision;
         this.savedText = draft.text;
         clearTimeout(this.timer);
@@ -127,7 +136,7 @@ export class TextDraft {
         this.text = draft.text;
         this.conflict = undefined;
         this.notify();
-      } else if (draft.text === '' && draft.clearedRevision === this.revision) {
+      } else if (acknowledged) {
         // An acknowledgment clears the submitted revision, not text typed since submission.
         this.revision = draft.revision;
         this.savedText = '';
@@ -158,6 +167,11 @@ export function useTextDraft(storage: BrowserStorage, connectionId: string, sess
 /** The text of `draft`, following it as it is typed. */
 export function useDraftText(draft: TextDraft) {
   return useSyncExternalStore(draft.subscribe, draft.getText);
+}
+
+/** Whether the text of `draft` is too long for the browser to keep. */
+export function useDraftTooLong(draft: TextDraft) {
+  return useSyncExternalStore(draft.subscribe, draft.getTooLong);
 }
 
 /** The version another tab saved of `draft` while this one changed it too, if one did. */

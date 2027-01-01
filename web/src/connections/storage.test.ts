@@ -8,6 +8,7 @@ import {
   FILES_FONT,
   CONVERSATION_WIDTH,
   conversationAnchorIn,
+  keepsDraft,
 } from './storage';
 function storage(): Storage {
   const map = new Map<string, string>();
@@ -150,6 +151,74 @@ it('keeps working in memory when storage is unavailable, and says so', () => {
   expect(adapter.getSnapshot().theme).toBe('dark');
   expect(adapter.warning).toMatch(/Could not save/);
   expect(adapter.saveDraft('meka-studio', 's', 'text')?.text).toBe('text');
+});
+
+it('tells of what the browser refused until all of it is stored', () => {
+  const local = storage();
+  let full = true;
+  const adapter = new BrowserStorage({
+    ...local,
+    setItem: (key, value) => {
+      if (full) throw new Error('The quota has been exceeded.');
+      local.setItem(key, value);
+    },
+  });
+  adapter.theme('dark');
+  const draft = adapter.saveDraft('meka-studio', 's', 'text');
+  expect(adapter.warning).toMatch(/Could not save/);
+  full = false;
+  adapter.theme('light');
+  expect(adapter.warning).toMatch(/Could not save/);
+  adapter.saveDraft('meka-studio', 's', 'more text', draft?.revision);
+  expect(adapter.warning).toBe('');
+  expect(new BrowserStorage(local).draft('meka-studio', 's')?.text).toBe('more text');
+});
+
+it('keeps long drafts, the most recent within what they may take together', () => {
+  const local = storage();
+  const adapter = new BrowserStorage(local);
+  const long = 'x'.repeat(60_000);
+  const longer = 'y'.repeat(900_000);
+  expect(adapter.saveDraft('meka-studio', 'first', long)?.text).toBe(long);
+  adapter.saveDraft('meka-studio', 'second', longer);
+  adapter.saveDraft('meka-studio', 'third', longer);
+  expect(new BrowserStorage(local).draft('meka-studio', 'first')?.text).toBe(long);
+  adapter.saveDraft('meka-studio', 'fourth', longer);
+  expect(adapter.draft('meka-studio', 'first')).toBeUndefined();
+  expect(adapter.draft('meka-studio', 'second')).toBeUndefined();
+  expect(adapter.draft('meka-studio', 'third')?.text).toBe(longer);
+  expect(adapter.draft('meka-studio', 'fourth')?.text).toBe(longer);
+  for (let session = 0; session < 19; session++)
+    adapter.saveDraft('meka-studio', `short-${session}`, 'short');
+  expect(adapter.draft('meka-studio', 'third')).toBeUndefined();
+  expect(adapter.draft('meka-studio', 'fourth')?.text).toBe(longer);
+  expect(adapter.warning).toBe('');
+});
+
+it('holds a draft too long to keep while the page is open, and stores none of its text', () => {
+  const local = storage();
+  const adapter = new BrowserStorage(local);
+  const earlier = adapter.saveDraft('meka-studio', 's', 'an earlier note');
+  const long = 'x'.repeat(2_000_001);
+  expect(keepsDraft(long)).toBe(false);
+  expect(keepsDraft(long.slice(1))).toBe(true);
+  const held = adapter.saveDraft('meka-studio', 's', long, earlier?.revision);
+  expect(held?.text).toBe(long);
+  expect(adapter.draft('meka-studio', 's')).toEqual(held);
+  expect(adapter.warning).toBe('');
+  // The page loaded anew, and another tab, have its revision and none of its text.
+  const other = new BrowserStorage(local);
+  expect(other.draft('meka-studio', 's')).toMatchObject({ text: '', revision: held?.revision });
+  // What another tab writes since is the draft, which the long one cannot silently replace.
+  const theirs = other.saveDraft('meka-studio', 's', 'theirs', held?.revision);
+  expect(adapter.draft('meka-studio', 's')).toEqual(theirs);
+  expect(adapter.saveDraft('meka-studio', 's', long, held?.revision)).toBeUndefined();
+  const again = adapter.saveDraft('meka-studio', 's', long, theirs?.revision);
+  adapter.clearSubmittedDraft('meka-studio', 's', long);
+  expect(adapter.draft('meka-studio', 's')).toMatchObject({
+    text: '',
+    clearedRevision: again?.revision,
+  });
 });
 
 it('forgets a width given as none, leaving the others', () => {

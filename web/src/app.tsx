@@ -265,11 +265,6 @@ function Workspace() {
               onSection={setSettingsShown}
               onClose={() => setSettingsShown(undefined)}
             />
-            {runtime.storage.warning && (
-              <p className="storage-warning" role="status">
-                {runtime.storage.warning}
-              </p>
-            )}
             <div className="approval-tray" role="region" aria-label="Pending approvals">
               {approvals.map((approval) => (
                 <PromptCard key={approval.id} approval={approval} />
@@ -279,6 +274,11 @@ function Workspace() {
               {waiting} approvals waiting. {location.pathname.split('/')[1] || 'Sessions'} view.
             </span>
           </div>
+          {runtime.storage.warning && (
+            <p className="storage-warning" role="status">
+              {runtime.storage.warning}
+            </p>
+          )}
         </div>
       </SessionNavigationContext.Provider>
     </SettingsControl.Provider>

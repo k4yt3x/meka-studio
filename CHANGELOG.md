@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Drafts are kept up to 2,000,000 characters together, no longer 50,000 characters each.
+
+### Fixed
+
+- A draft too long to keep says so above the message box while it is, not page-wide until a reload.
+- A draft too long to keep is no longer lost by opening another session.
+- A draft too long to keep no longer shows as changed in another tab.
+- The line saying the browser could not save no longer covers the message box.
+- The line saying the browser could not save leaves once the browser has saved.
+
 ## [0.56.0] - 2026-12-31
 
 ### Added

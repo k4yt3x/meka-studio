@@ -2,7 +2,13 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useCan, useConnection, useResource, useRuntime } from '../connections/context';
 import type { Schema } from '../api/client';
 import type { ComposerOptions } from '../session/controller';
-import { useDraftConflict, useDraftText, useTextDraft } from '../session/drafts';
+import {
+  DRAFT_TOO_LONG,
+  useDraftConflict,
+  useDraftText,
+  useDraftTooLong,
+  useTextDraft,
+} from '../session/drafts';
 import { DEFAULT_INPUT_HEIGHT, emptyComposerOptions } from '../session/composer-options';
 import { MessageComposer } from '../components/message-composer';
 import { Field, ErrorNotice } from '../components/common';
@@ -42,6 +48,7 @@ function NewConversationPage() {
   const draft = useTextDraft(storage, connection?.id ?? '', 'new');
   const text = useDraftText(draft);
   const draftConflict = useDraftConflict(draft);
+  const draftTooLong = useDraftTooLong(draft);
   // A path picked in Files is added to the message being written.
   useMentions(draft.setText);
   const options =
@@ -128,6 +135,9 @@ function NewConversationPage() {
                     </Button>
                   </div>
                 </div>
+              )}
+              {draftTooLong && (
+                <NoticeMessage notice={{ level: 'warning', text: DRAFT_TOO_LONG }} />
               )}
               {draftConflict && (
                 <div className="notice">

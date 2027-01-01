@@ -51,7 +51,14 @@ import {
   type ConversationMessage,
 } from '../session/history';
 import { isSessionRunning, isSwitchLocked, UnsentMessage } from '../session/controller';
-import { useDraftConflict, useDraftText, useTextDraft, type TextDraft } from '../session/drafts';
+import {
+  DRAFT_TOO_LONG,
+  useDraftConflict,
+  useDraftText,
+  useDraftTooLong,
+  useTextDraft,
+  type TextDraft,
+} from '../session/drafts';
 import { subagentsQuery, useContextPositions } from '../session/hooks';
 import { runningCallQuery } from '../session/subagents';
 import { useMarkSeen } from '../session/unread';
@@ -260,6 +267,7 @@ export function Conversation({ state: session }: { state: SessionState }) {
   const runtime = useRuntime();
   const draft = useTextDraft(runtime.storage, connection?.id ?? '', state.id);
   const draftConflict = useDraftConflict(draft);
+  const draftTooLong = useDraftTooLong(draft);
   // A path picked in Files is added to the message being written.
   useMentions(draft.setText);
   const profiles = useResource<Schema['ProfilesResponse']>('/v1/profiles');
@@ -1029,6 +1037,9 @@ export function Conversation({ state: session }: { state: SessionState }) {
                     text: 'This session isn’t loaded on the server, and loading it takes write access. Live updates start once the server loads it.',
                   }}
                 />
+              )}
+              {draftTooLong && (
+                <NoticeMessage notice={{ level: 'warning', text: DRAFT_TOO_LONG }} />
               )}
               {draftConflict && (
                 <div className="notice">
