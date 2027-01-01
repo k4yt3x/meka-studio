@@ -469,6 +469,26 @@ it('shows reasoning the provider withheld where it came, apart from what streame
   ]);
 });
 
+it('shows each thought as its own while they stream, parted where Meka says one begins', async () => {
+  const f = await fixture();
+  f.session.turn_in_flight = true;
+  await f.event('turn.started', { turn_id: 'remote' });
+  await f.event('thinking.progress', { turn_id: 'remote' });
+  await f.event('thinking.delta', { turn_id: 'remote', text: '**First**' });
+  // A count is of the thought in progress, whose own parts come a blank line apart.
+  await f.event('thinking.progress', { turn_id: 'remote', estimated_tokens: 12 });
+  await f.event('thinking.delta', { turn_id: 'remote', text: '\n\n**Second**' });
+  await f.event('thinking.progress', { turn_id: 'remote' });
+  await f.event('thinking.delta', { turn_id: 'remote', text: '**Third**' });
+  await f.event('assistant_text.delta', { turn_id: 'remote', text: 'Done.' });
+  await f.event('thinking.progress', { turn_id: 'remote' });
+  expect(f.state().blocks).toEqual([
+    { kind: 'thinking', text: '**First**\n\n**Second**', whole: true },
+    { kind: 'thinking', text: '**Third**' },
+    { kind: 'text', text: 'Done.' },
+  ]);
+});
+
 it('notifies once for an observed live turn, but never for historical replay or cancellation', async () => {
   const f = await fixture();
   const completed = vi.fn();

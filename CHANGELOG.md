@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A draft too long to keep no longer shows as changed in another tab.
 - The line saying the browser could not save no longer covers the message box.
 - The line saying the browser could not save leaves once the browser has saved.
+- Two thoughts in a row show apart while a reply streams, no longer joined with stray asterisks.
 
 ## [0.56.0] - 2026-12-31
 

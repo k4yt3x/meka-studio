@@ -50,7 +50,13 @@ export type LiveBlock = LiveContent & {
   ended?: true;
 };
 type LiveContent =
-  | { kind: 'text' | 'thinking'; text: string }
+  | { kind: 'text'; text: string }
+  | {
+      kind: 'thinking';
+      text: string;
+      /** Whether the thought is over, another having begun: later words are the next one's. */
+      whole?: true;
+    }
   /** Reasoning the provider withheld. */
   | { kind: 'redacted' }
   | { kind: 'tool'; id: string }
@@ -1158,13 +1164,25 @@ export class SessionController {
       const last = blocks.at(-1);
       const text = string(data, 'text');
       if (!text) return;
-      if (last?.kind === kind && !last.ended)
+      if (last?.kind === kind && !last.ended && !(last.kind === 'thinking' && last.whole))
         blocks[blocks.length - 1] = { kind, text: last.text + text };
       else blocks.push({ kind, text });
       const tail = blocks.at(-1);
       const textStreaming = tail?.kind === 'text' && Boolean(tail.text.trim());
       if (textStreaming) this.noteTextStreaming(entry);
       this.publish(entry, { blocks, textStreaming }, true);
+    } else if (frame.event === 'thinking.progress') {
+      // A count is of the thought in progress. With none a thought begins, so the one the blocks
+      // end with is whole: Meka parts a thought's own parts with a blank line, and two thoughts
+      // with this alone.
+      const last = state.blocks.at(-1);
+      if (
+        typeof data.estimated_tokens !== 'number' &&
+        last?.kind === 'thinking' &&
+        !last.ended &&
+        !last.whole
+      )
+        this.publish(entry, { blocks: [...state.blocks.slice(0, -1), { ...last, whole: true }] });
     } else if (frame.event === 'thinking.redacted') {
       this.publish(entry, {
         textStreaming: false,

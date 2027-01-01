@@ -44,6 +44,8 @@ export interface EventPayloads {
   };
   'assistant_text.delta': Correlation & { text: string };
   'thinking.delta': Correlation & { text: string };
+  // 0.99 sends one as a thought begins, and again with each count of the tokens spent on it.
+  'thinking.progress': Correlation & { estimated_tokens?: number };
   // 0.92 marks reasoning the provider withheld with an event of its own.
   'thinking.redacted': Correlation;
   'tool_call.composing': Correlation & { id: string; name: string };

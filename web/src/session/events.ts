@@ -193,6 +193,7 @@ const required: Record<keyof EventPayloads, string[]> = {
   'message.appended': ['role'],
   'assistant_text.delta': ['text'],
   'thinking.delta': ['text'],
+  'thinking.progress': [],
   'thinking.redacted': [],
   'tool_call.composing': ['id', 'name'],
   'tool_call.executing': ['id', 'name'],

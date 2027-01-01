@@ -1377,7 +1377,7 @@ function LiveBlocks({
         key={index}
         sessionId={state.id}
         text={block.text}
-        streaming={expandThinking && !ended && index === state.blocks.length - 1}
+        streaming={expandThinking && !ended && !block.whole && index === state.blocks.length - 1}
         hold={hold}
       />
     ) : block.kind === 'redacted' ? (
