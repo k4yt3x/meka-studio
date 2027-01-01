@@ -57,11 +57,17 @@ it('joins and splits Windows paths', () => {
   ]);
 });
 
-it('takes the paths of file tools that are absolute', () => {
-  expect(toolPath('file_read', { path: '/a/b.txt' })).toBe('/a/b.txt');
-  expect(toolPath('file_read', { path: 'C:\\a\\b.txt' })).toBe('C:\\a\\b.txt');
-  expect(toolPath('file_read', { path: 'b.txt' })).toBeUndefined();
-  expect(toolPath('shell', { path: '/a' })).toBeUndefined();
+it('takes the file a file tool names, a relative path found from the session’s folder', () => {
+  expect(toolPath('file_read', { path: '/a/b.txt' }, '/work')).toBe('/a/b.txt');
+  expect(toolPath('file_read', { path: 'C:\\a\\b.txt' }, '/work')).toBe('C:\\a\\b.txt');
+  expect(toolPath('file_write', { path: '.local/b.txt' }, '/work')).toBe('/work/.local/b.txt');
+  expect(toolPath('file_edit', { path: './src/../b.txt' }, '/work/')).toBe('/work/b.txt');
+  expect(toolPath('file_edit', { path: 'src/b.txt' }, 'C:\\work')).toBe('C:\\work\\src\\b.txt');
+  // Meka finds `~` from the session's folder too: a tool's path is not a shell's.
+  expect(toolPath('file_read', { path: '~/b.txt' }, '/work')).toBe('/work/~/b.txt');
+  expect(toolPath('file_read', { path: 'b.txt' }, '')).toBeUndefined();
+  expect(toolPath('file_read', { path: '' }, '/work')).toBeUndefined();
+  expect(toolPath('shell', { path: '/a' }, '/work')).toBeUndefined();
 });
 
 it('formats sizes', () => {

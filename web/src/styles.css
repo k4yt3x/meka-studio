@@ -4608,6 +4608,20 @@ summary.compaction-rule:hover::after {
 .tool-argument code {
   font-size: inherit;
 }
+/* A file call's path opens the file: the argument as it is, a link's line under it when pointed
+   at. The row around it folds the card. */
+button.tool-argument {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: start;
+}
+button.tool-argument:is(:hover, :focus-visible) {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
 .tool-state {
   flex-shrink: 0;
 }
@@ -4721,12 +4735,14 @@ summary.compaction-rule:hover::after {
 .edit-lines[data-wrap] .edit-sign {
   text-indent: 0;
 }
+/* What acts on the change is on the card's own colour, as its title is, and not the change's. */
 .edit-footer {
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 5px 13px;
   border-top: 1px solid var(--border);
+  background: var(--surface);
   color: var(--muted);
   font-size: 0.85em;
 }

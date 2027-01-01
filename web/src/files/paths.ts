@@ -198,11 +198,16 @@ export function selectionZipUrl(id: string): string {
 /** The tools whose `path` names a file the agent read or changed. */
 const FILE_TOOLS = new Set(['file_read', 'file_write', 'file_edit']);
 
-/** The absolute file path a tool call names, if it is a file tool's. */
-export function toolPath(name: string, input: unknown): string | undefined {
+/**
+ * The file a tool call names, if it is a file tool's: its `path`, a relative one found from
+ * `folder`, the session's, as Meka finds it when it runs the call.
+ */
+export function toolPath(name: string, input: unknown, folder: string): string | undefined {
   if (!FILE_TOOLS.has(name) || !input || typeof input !== 'object') return undefined;
   const path = (input as Record<string, unknown>).path;
-  return typeof path === 'string' && isAbsolute(path) ? path : undefined;
+  if (typeof path !== 'string' || !path) return undefined;
+  if (isAbsolute(path)) return normalized(path);
+  return isAbsolute(folder) ? normalized(join(folder, path)) : undefined;
 }
 
 /** Lines of a file to go to: `line`, at `column` if given, or `line` to `end`, chosen. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { describeRun, segments, toolPart, type Part } from './steps';
+import { describeRun, editChange, segments, toolPart, type Part } from './steps';
 
 describe('folding a turn', () => {
   it('folds runs of steps once words follow them, leaving edits and words apart', () => {
@@ -57,5 +57,31 @@ describe('a run’s line', () => {
       text: 'Ran 2 commands, thought twice, read a file, searched twice, got a note from Meka, used a tool',
       failed: 1,
     });
+  });
+});
+
+it('reads what an edit changes from its call, whichever way the call says it', () => {
+  const edit = (input: Record<string, unknown>) =>
+    editChange('file_edit', { path: '/a/b.ts', old_string: 'const a = 1;', ...input });
+  expect(edit({ new_string: 'const a = 2;' })).toMatchObject({
+    before: 'const a = 1;',
+    after: 'const a = 2;',
+    language: 'typescript',
+    every: false,
+  });
+  // Text put in before or after the anchor leaves the anchor where it is.
+  expect(edit({ insert_after: '\nconst b = 2;' })).toMatchObject({
+    before: 'const a = 1;',
+    after: 'const a = 1;\nconst b = 2;',
+  });
+  expect(edit({ insert_before: 'const z = 0;\n', replace_all: true })).toMatchObject({
+    before: 'const a = 1;',
+    after: 'const z = 0;\nconst a = 1;',
+    every: true,
+  });
+  expect(edit({})).toBeUndefined();
+  expect(editChange('file_write', { path: '/a/b.ts', content: 'x' })).toMatchObject({
+    before: '',
+    after: 'x',
   });
 });

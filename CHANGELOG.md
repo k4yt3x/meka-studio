@@ -7,9 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.57.0] - 2027-01-01
+
+### Added
+
+- The path in a file call's title opens the file in the workbench.
+
 ### Changed
 
 - Drafts are kept up to 2,000,000 characters together, no longer 50,000 characters each.
+- The row under a change, with Show all and Wrap, has the card's colour, as its title has.
 
 ### Fixed
 
@@ -19,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The line saying the browser could not save no longer covers the message box.
 - The line saying the browser could not save leaves once the browser has saved.
 - Two thoughts in a row show apart while a reply streams, no longer joined with stray asterisks.
+- Open in Files shows for a file call whose path is relative, found from the session's folder.
+- An edit that puts text in before or after its anchor shows its change, as other edits do.
 
 ## [0.56.0] - 2026-12-31
 
@@ -1159,7 +1168,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Light and dark themes, narrow layouts, and collapsible, resizable session panels.
 - Hosting at the root or a subpath, with GitHub Pages deployment on version tags.
 
-[Unreleased]: https://github.com/k4yt3x/meka-studio/compare/0.56.0...HEAD
+[Unreleased]: https://github.com/k4yt3x/meka-studio/compare/0.57.0...HEAD
+[0.57.0]: https://github.com/k4yt3x/meka-studio/compare/0.56.0...0.57.0
 [0.56.0]: https://github.com/k4yt3x/meka-studio/compare/0.55.0...0.56.0
 [0.55.0]: https://github.com/k4yt3x/meka-studio/compare/0.54.0...0.55.0
 [0.54.0]: https://github.com/k4yt3x/meka-studio/compare/0.53.0...0.54.0

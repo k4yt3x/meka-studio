@@ -34,8 +34,8 @@ export function isEdit(name: string) {
 
 /**
  * What an edit or a write changes, from its call alone, as Meka's own screen draws it: the text an
- * edit swaps for another, or the text a write puts in, whose old text the call does not hold. A
- * memory or a skill is Markdown.
+ * edit swaps for another or puts in beside its anchor, or the text a write puts in, whose old text
+ * the call does not hold. A memory or a skill is Markdown.
  */
 export function editChange(name: string, input: unknown) {
   if (!input || typeof input !== 'object') return undefined;
@@ -48,8 +48,14 @@ export function editChange(name: string, input: unknown) {
   const highlight = name.startsWith('file_') ? path && language(basename(path)) : 'markdown';
   if (name.endsWith('_edit')) {
     const before = text('old_string');
-    const after = text('new_string');
-    if (before === undefined || after === undefined) return undefined;
+    if (before === undefined) return undefined;
+    const ahead = text('insert_before');
+    const behind = text('insert_after');
+    // The anchor gives way to new text, or stays, with text put in ahead of it or behind it.
+    const after =
+      text('new_string') ??
+      (ahead !== undefined ? ahead + before : behind !== undefined ? before + behind : undefined);
+    if (after === undefined) return undefined;
     return { before, after, language: highlight || undefined, every: value.replace_all === true };
   }
   const after = text(name === 'file_write' ? 'content' : 'body');

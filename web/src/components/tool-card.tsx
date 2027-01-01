@@ -4,6 +4,7 @@ import { toolSummary } from '../session/tool-summary';
 import { Json } from './common';
 import { toolIconKey, toolIcons } from './tool-icons';
 import { FilesLink } from './files-link';
+import { useWorkspace } from './workspace';
 import { toolPath } from '../files/paths';
 
 /** Calls whose cards were opened, by session, turn and call, kept as a turn moves to history. */
@@ -43,7 +44,8 @@ export function ToolCard({
     [name, input, displaySummary],
   );
   const Icon = toolIcons[toolIconKey(name)] ?? Command;
-  const path = toolPath(name, input);
+  const workspace = useWorkspace();
+  const path = toolPath(name, input, workspace?.folder ?? '');
   const [open, setOpen] = useState(() => call !== undefined && opened.has(call));
   const card = (
     <details
@@ -66,11 +68,25 @@ export function ToolCard({
           <span className="tool-name" title={name}>
             {name}
           </span>
-          {summary && (
-            <span className="tool-argument" title={summary}>
-              <code>{summary}</code>
-            </span>
-          )}
+          {summary &&
+            (path && workspace ? (
+              <button
+                type="button"
+                className="tool-argument"
+                title={path}
+                onClick={(event) => {
+                  // The row folds the card; its path opens the file, and leaves the card as it is.
+                  event.preventDefault();
+                  workspace.openFile(path);
+                }}
+              >
+                <code>{summary}</code>
+              </button>
+            ) : (
+              <span className="tool-argument" title={summary}>
+                <code>{summary}</code>
+              </span>
+            ))}
         </span>
         <span className="badge tool-state">{status}</span>
       </summary>
